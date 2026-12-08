@@ -16,7 +16,7 @@ const AUDITS_FILE = path.join(DATA, "audits.json");
 const BACKUPS_FILE = path.join(DATA, "backups.enc");
 const PORT = Number(process.env.PORT || 8765);
 const HOST = process.env.HOST || "127.0.0.1";
-const MAX_PAGES = 250;
+const MAX_PAGES = 5_000;
 const DEFAULT_PAGE_LIMIT = 25;
 const MAX_SITEMAP_FILES = 20;
 const MAX_SITEMAP_URLS = 5_000;
@@ -449,7 +449,8 @@ async function runAudit(input) {
   const checked = await validatePublicUrl(input.url);
   const startUrl = checked.url;
   const origin = startUrl.origin;
-  const crawlLimit = Math.max(1, Math.min(MAX_PAGES, Number.isInteger(Number(input.crawlLimit)) ? Number(input.crawlLimit) : DEFAULT_PAGE_LIMIT));
+  const fullSiteRequested = ["all", "full", "entire-site"].includes(String(input.crawlLimit || "").trim().toLowerCase());
+  const crawlLimit = fullSiteRequested ? MAX_PAGES : Math.max(1, Math.min(MAX_PAGES, Number.isInteger(Number(input.crawlLimit)) ? Number(input.crawlLimit) : DEFAULT_PAGE_LIMIT));
   const reportProgress = typeof input.onProgress === "function" ? input.onProgress : () => {};
   const keywords = [...new Set((Array.isArray(input.keywords) ? input.keywords : String(input.keywords || "").split(",")).map((value) => String(value).trim().slice(0, 80)).filter(Boolean))].slice(0, 5);
   const robots = await loadRobots(origin);
@@ -608,7 +609,7 @@ async function runAudit(input) {
   const audit = {
     id: crypto.randomUUID(), url: startUrl.href, finalUrl: pages[0]?.url || startUrl.href, createdAt: new Date().toISOString(),
     score, scoreNote: "Prototype issue-weighted score, not a Google score. It covers only checks and pages measured in this report.",
-    pageCount: pages.length, crawlLimit, maxCrawlLimit: MAX_PAGES, discoveredPageCount, uncrawledDiscoveredPages: Math.max(0, discoveredPageCount - pages.length), complete: auditComplete,
+    pageCount: pages.length, crawlLimit, maxCrawlLimit: MAX_PAGES, fullSiteRequested, discoveredPageCount, uncrawledDiscoveredPages: Math.max(0, discoveredPageCount - pages.length), complete: auditComplete,
     counts: { critical: counts.critical || 0, high: counts.high || 0, medium: counts.medium || 0, low: counts.low || 0, info: counts.info || 0, total: issues.length },
     categoryCounts, categoryScores, passedChecks, checksTotal, keywords,
     issues: categorizedIssues.slice(0, 2_000),
@@ -616,7 +617,7 @@ async function runAudit(input) {
     robots: { status: robots.status, accessible: robots.accessible, url: robots.url || `${origin}/robots.txt`, content: robots.content || "", error: robots.error || null, rules: robots.rules, invalidLines: robots.invalidLines || [], crawlDelayMs: robots.crawlDelayMs || 0, sitemaps: robots.sitemaps, disallowedSkipped: blockedPages.length, blockedPages, sitemapDeclarations: robots.sitemaps.length },
     sitemap: sitemapResults, sitemapEntries: sitemapEntryChecks.slice(0, 500), sitemapMissingPages: pagesMissingFromSitemap.slice(0, 500),
     coverage: {
-      pagesDiscoveredFromCrawledLinks: internalCandidates.size + 1, pagesCrawled: pages.length, crawlLimit, maxCrawlLimit: MAX_PAGES, totalDiscovered: discoveredPageCount,
+      pagesDiscoveredFromCrawledLinks: internalCandidates.size + 1, pagesCrawled: pages.length, crawlLimit, maxCrawlLimit: MAX_PAGES, fullSiteRequested, totalDiscovered: discoveredPageCount,
       successfulPages: pages.length, failedPages, failedPageCount: failedPages.length, redirectedPages, redirectedPageCount: redirectedPages.length, blockedPages, blockedPageCount: blockedPages.length, remainingUrls: queue.length, coveragePercent: discoveredPageCount ? Math.round(pages.length / discoveredPageCount * 100) : 0, complete: auditComplete,
       sitemapFilesFound: sitemapResults.filter((item) => item.type).length, sitemapFiles: sitemapResults, sitemapPageUrlsListed: sitemapAudit.pageUrls.length, sitemapCrawledPages, sitemapUrlsNotCrawled: sitemapOnlyUrls.slice(0, 250), sitemapEntryChecks, sitemapErrorUrls: sitemapEntryChecks.filter((entry) => entry.status === "failed").length, sitemapRedirectedUrls: sitemapEntryChecks.filter((entry) => entry.status === "redirected").length, sitemapNonCanonicalUrls: sitemapEntryChecks.filter((entry) => entry.status === "noncanonical").length, sitemapNoindexUrls: sitemapEntryChecks.filter((entry) => entry.status === "noindex").length, sitemapMissingPageCount: pagesMissingFromSitemap.length, sitemapTruncated: sitemapAudit.truncated, sitemapIncomplete,
       checkedLinks: linkTargetsToCheck.length, checkedImages: imageTargetsToCheck.length, discoveredInternalLinks: internalCandidates.size, discoveredExternalLinks: externalCandidates.size,
@@ -641,7 +642,9 @@ function startAuditJob(input) {
   }
   const id = crypto.randomUUID();
   activeAudits++;
-  const job = { id, status: "running", startedAt: new Date().toISOString(), progress: { stage: "Starting audit", pagesCrawled: 0, pagesDiscovered: 1, crawlLimit: Math.min(MAX_PAGES, Number(input.crawlLimit) || DEFAULT_PAGE_LIMIT) } };
+  const fullSiteRequested = ["all", "full", "entire-site"].includes(String(input.crawlLimit || "").trim().toLowerCase());
+  const initialLimit = fullSiteRequested ? MAX_PAGES : Math.min(MAX_PAGES, Number(input.crawlLimit) || DEFAULT_PAGE_LIMIT);
+  const job = { id, status: "running", startedAt: new Date().toISOString(), progress: { stage: "Starting audit", pagesCrawled: 0, pagesDiscovered: 1, crawlLimit: initialLimit } };
   auditJobs.set(id, job);
   const completion = runAudit({ url: input.url, strategy: input.strategy, includePageSpeed: input.includePageSpeed === true, keywords: input.keywords, crawlLimit: input.crawlLimit, onProgress: (progress) => { job.progress = { ...progress, updatedAt: new Date().toISOString() }; } })
     .then((audit) => { persistAudit(audit); job.status = "complete"; job.audit = audit; job.finishedAt = new Date().toISOString(); })
