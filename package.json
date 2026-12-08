@@ -1,0 +1,14 @@
+{
+  "name": "one-stop-seo-fyp",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Local-first SEO audit and human-approved WordPress fix prototype",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
