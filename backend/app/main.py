@@ -1,0 +1,35 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .agents import orchestrator
+from .agents.monitoring import start_scheduler
+from .config import settings
+from .db import Base, engine
+from .routers import auth, projects
+
+Base.metadata.create_all(bind=engine)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    orchestrator.recover_interrupted()  # jobs cut off by a restart are marked, not left 'running'
+    start_scheduler()  # Monitoring Agent schedules (no-op if disabled in settings)
+    yield
+
+
+app = FastAPI(title=settings.app_name, version="0.2.0", lifespan=lifespan,
+              description="Human-supervised multi-agent platform for website creation and SEO.")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
+    allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
+)
+app.include_router(auth.router)
+app.include_router(projects.router)
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok"}

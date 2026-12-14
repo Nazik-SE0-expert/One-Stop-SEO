@@ -1,0 +1,103 @@
+"""Application settings, read from environment variables or backend/.env."""
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "One-Stop SEO"
+    # SQLite for local development; set to a postgresql+psycopg:// URL for PostgreSQL.
+    database_url: str = "sqlite:///./onestopseo.db"
+    secret_key: str = "change-me-in-production"
+    access_token_minutes: int = 60 * 24
+    cors_origins: str = "http://localhost:3000"
+
+    # LLM provider: "anthropic", "openai", "groq" / "gemini" / "openrouter" / "cerebras" (free tiers),
+    # "ollama" (free, local) or "none" (AI agents disabled).
+    llm_provider: str = "none"
+    anthropic_api_key: str = ""
+    anthropic_model: str = "claude-sonnet-5-5"
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    llm_max_retries: int = 2
+    # Free local AI (https://ollama.com): LLM_PROVIDER=ollama, no key; the Ollama app must be running.
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1"
+    ollama_num_ctx: int = 4096  # context window; research + prompt need more than Ollama's small default
+    # Free cloud AI writers (free tiers with rate limits; sign up, create a key, paste it here).
+    # All use the OpenAI-compatible chat API. Model names change: if a model is gone, the client picks
+    # a similar one from the provider's /models list and records which model actually wrote.
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
+    # used for a request when the main model hits its per-minute limit (each Groq model has its own limit)
+    groq_fallback_models: str = "openai/gpt-oss-20b,qwen/qwen3.8-27b"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    cerebras_api_key: str = ""
+    cerebras_model: str = "llama-3.3-70b"
+    gemini_writer_model: str = ""                      # empty = gemini_model; uses gemini_api_key
+    writer_parallel: int = 6                           # cloud writers: sections written at the same time
+    # Free Google results (Serper.dev: 2,500 free searches once, no card). Used when DataForSEO is not set.
+    serper_api_key: str = ""
+    # Surfer SEO API (paid: Peace of Mind or Enterprise plan). Adds Surfer's terms/structure/questions to the brief
+    # and Surfer's own content score to the draft. Each article uses one Surfer Content Editor credit.
+    surfer_api_key: str = ""
+    surfer_workspace_id: str = ""                      # optional; the first workspace is used when empty
+
+    # SEO data provider (DataForSEO). Leave empty to mark provider metrics as unavailable.
+    dataforseo_login: str = ""
+    dataforseo_password: str = ""
+
+    # Content research sources (all optional; a source without a key is recorded as "not configured").
+    # Model names change often: they are settings, and every stored response records the model the API reported.
+    research_claude_model: str = "claude-sonnet-5-5"   # uses anthropic_api_key + the web search server tool
+    research_openai_model: str = "gpt-5"               # uses openai_api_key + Responses API web_search tool
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash"             # Google Search grounding
+    xai_api_key: str = ""
+    xai_model: str = "grok-4"                          # xAI Responses API web_search tool
+    perplexity_api_key: str = ""
+    perplexity_model: str = "sonar"
+    google_nl_api_key: str = ""                        # Google Cloud Natural Language (entities + salience)
+    research_top_pages: int = 10
+    keyword_density_limit: float = 3.0                 # percent; above this the draft is flagged for stuffing
+
+    # Google PageSpeed Insights (optional key; works without one at low volume).
+    pagespeed_api_key: str = ""
+
+    # Monitoring Agent: background scheduler that re-runs monitoring for projects that enabled it.
+    monitor_scheduler_enabled: bool = True
+    monitor_check_interval_seconds: int = 300
+
+    # Email sending (optional). Without SMTP, approved email campaigns are marked "manual_required".
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_use_tls: bool = True
+
+    # Crawler limits.
+    crawl_max_pages: int = 50
+    crawl_delay_seconds: float = 0.5
+    crawl_timeout_seconds: float = 15.0
+    crawler_user_agent: str = "OneStopSEO-Bot/0.1 (+academic project crawler)"
+
+    @property
+    def llm_enabled(self) -> bool:
+        if self.llm_provider == "anthropic":
+            return bool(self.anthropic_api_key)
+        if self.llm_provider == "openai":
+            return bool(self.openai_api_key)
+        if self.llm_provider == "ollama":
+            return bool(self.ollama_base_url)
+        if self.llm_provider in ("groq", "openrouter", "cerebras", "gemini"):
+            return bool(getattr(self, f"{self.llm_provider}_api_key"))
+        return False
+
+    @property
+    def seo_provider_enabled(self) -> bool:
+        return bool(self.dataforseo_login and self.dataforseo_password)
+
+
+settings = Settings()

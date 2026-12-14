@@ -1,0 +1,206 @@
+"""Database tables. Mirrors the entities proposed in report Section 4.9."""
+from datetime import datetime, timezone
+
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    projects: Mapped[list["Project"]] = relationship(back_populates="owner", cascade="all, delete-orphan")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    project_name: Mapped[str] = mapped_column(String(200))
+    business_name: Mapped[str] = mapped_column(String(200), default="")
+    niche: Mapped[str] = mapped_column(String(200), default="")
+    target_country: Mapped[str] = mapped_column(String(100), default="")
+    main_keyword: Mapped[str] = mapped_column(String(200), default="")
+    services: Mapped[list] = mapped_column(JSON, default=list)
+    audience: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    website_url: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    owner: Mapped[User] = relationship(back_populates="projects")
+
+
+class Task(Base):
+    """One workflow run (parent) or one agent step (child)."""
+    __tablename__ = "tasks"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("tasks.id"), nullable=True)
+    task_type: Mapped[str] = mapped_column(String(60))
+    agent_name: Mapped[str] = mapped_column(String(80), default="Main Orchestrator")
+    # queued | running | awaiting_approval | completed | failed
+    status: Mapped[str] = mapped_column(String(30), default="queued")
+    input: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentResult(Base):
+    __tablename__ = "agent_results"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    agent_name: Mapped[str] = mapped_column(String(80))
+    result_type: Mapped[str] = mapped_column(String(60))  # e.g. roadmap, content_brief, sitemap
+    # measured | provider | ai | heuristic
+    data_label: Mapped[str] = mapped_column(String(20))
+    source: Mapped[str] = mapped_column(String(200), default="")
+    output: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CrawledPage(Base):
+    __tablename__ = "crawled_pages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    url: Mapped[str] = mapped_column(String(1000))
+    status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    crawled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class AuditIssue(Base):
+    __tablename__ = "audit_issues"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    url: Mapped[str] = mapped_column(String(1000))
+    issue_type: Mapped[str] = mapped_column(String(80))
+    severity: Mapped[str] = mapped_column(String(20))  # high | medium | low
+    detail: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="open")
+
+
+class Keyword(Base):
+    __tablename__ = "keywords"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    phrase: Mapped[str] = mapped_column(String(300))
+    cluster: Mapped[str] = mapped_column(String(200), default="")
+    intent: Mapped[str] = mapped_column(String(40), default="")
+    intent_label: Mapped[str] = mapped_column(String(20), default="")  # ai | heuristic
+    idea_label: Mapped[str] = mapped_column(String(20), default="")  # provider | ai
+    volume: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cpc: Mapped[float | None] = mapped_column(Float, nullable=True)
+    difficulty: Mapped[float | None] = mapped_column(Float, nullable=True)
+    provider: Mapped[str] = mapped_column(String(80), default="")
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Competitor(Base):
+    __tablename__ = "competitors"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    domain: Mapped[str] = mapped_column(String(300))
+    data: Mapped[dict] = mapped_column(JSON, default=dict)
+    notes: Mapped[str] = mapped_column(Text, default="")
+
+
+class BacklinkProspect(Base):
+    __tablename__ = "backlink_prospects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    domain: Mapped[str] = mapped_column(String(300))
+    score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evidence: Mapped[dict] = mapped_column(JSON, default=dict)
+    outreach_draft: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="new")
+
+
+class GeneratedPage(Base):
+    """A page of an AI-generated website, stored so approved changes can be applied and rolled back."""
+    __tablename__ = "generated_pages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    slug: Mapped[str] = mapped_column(String(200))
+    nav_label: Mapped[str] = mapped_column(String(100), default="")
+    title: Mapped[str] = mapped_column(String(300), default="")
+    meta_description: Mapped[str] = mapped_column(String(500), default="")
+    h1: Mapped[str] = mapped_column(String(300), default="")
+    sections: Mapped[list] = mapped_column(JSON, default=list)  # [{heading, body}]
+    faqs: Mapped[list] = mapped_column(JSON, default=list)  # [{question, answer}]
+    target_keyword: Mapped[str] = mapped_column(String(200), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class Approval(Base):
+    __tablename__ = "approvals"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
+    action_type: Mapped[str] = mapped_column(String(60))  # update_page_field | send_campaign | publish_site
+    target: Mapped[str] = mapped_column(String(500))
+    field: Mapped[str] = mapped_column(String(80), default="")
+    current_value: Mapped[str] = mapped_column(Text, default="")
+    proposed_value: Mapped[str] = mapped_column(Text, default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    decision: Mapped[str] = mapped_column(String(20), default="pending")  # pending | approved | rejected
+    decided_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    decision_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    execution_status: Mapped[str] = mapped_column(String(40), default="")  # applied | rolled_back | manual_required | failed
+    execution_detail: Mapped[str] = mapped_column(Text, default="")
+    backup_value: Mapped[str] = mapped_column(Text, default="")
+
+
+class Contact(Base):
+    """Marketing contact. Messages may only go to contacts with consent for that channel."""
+    __tablename__ = "contacts"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(200), default="")
+    email: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(40), default="")
+    tags: Mapped[list] = mapped_column(JSON, default=list)
+    email_consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    whatsapp_consent: Mapped[bool] = mapped_column(Boolean, default=False)
+    consent_source: Mapped[str] = mapped_column(String(200), default="")
+    unsubscribed: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class MonitorSchedule(Base):
+    """Monitoring Agent schedule for a project (one row per project)."""
+    __tablename__ = "monitor_schedules"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), unique=True, index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    interval_hours: Mapped[int] = mapped_column(Integer, default=24)
+    email_alerts: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_log"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), nullable=True)
+    action: Mapped[str] = mapped_column(String(120))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
