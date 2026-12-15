@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (122 passing after M10).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (126 passing after M11).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -75,7 +75,23 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
   - Content calendar from Keyword Explorer clusters. Topics with an existing page (title/H1 has every word, plurals matched) are skipped. Order: provider volume, otherwise cluster size, with the basis shown per item. CSV + ICS export.
   - Bulk content: up to 20 keywords queued as normal research-and-write workflows, run one at a time on a dedicated single-thread executor. Each draft still needs approval.
   - Backlink opportunities and competitor analysis already existed before this brief (Backlinks Suggestion, Backlink Checker, Competitors Analysis, Gap Checker) and were left as they were.
-- [ ] M11 Deployment (Docker Compose, CI)
+- [x] **M11 Deployment (2026-12-15):**
+  - `docker-compose.yml` runs PostgreSQL 17, the backend and the frontend.
+    - Backend: `backend/Dockerfile`, unprivileged user, health check.
+    - Frontend: `frontend/Dockerfile`, multi-stage build; the API URL is set as a build arg.
+    - The `.dockerignore` files keep `.env` out of the images.
+    - The root `.env.example` holds the Postgres password; app keys stay in `backend/.env`.
+    - `requirements-postgres.txt` adds psycopg 3.3.10.
+  - CI (`.github/workflows/ci.yml`) has two jobs:
+    - Backend: pytest. Tests use SQLite and mocked network calls, so no keys are needed.
+    - Frontend: lint and build.
+  - Resumable jobs (D17): after a restart, interrupted workflows continue after their last completed step, once.
+  - No Redis (D16).
+  - **Not run on this PC** (no Docker), so the compose stack and CI are not yet executed. What tests do check:
+    - every table's DDL compiles for PostgreSQL;
+    - the compose and CI files parse;
+    - the `.dockerignore` files exclude `.env`.
+    - Run `docker compose up --build` on a machine with Docker, and the CI runs on the first push.
 - [ ] M12 Finish (testing report, user guide, demo, report outline)
 
 ## Known issues

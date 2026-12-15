@@ -15,6 +15,7 @@ os.environ["DATAFORSEO_LOGIN"] = ""
 os.environ["CRAWL_DELAY_SECONDS"] = "0"
 os.environ["SMTP_HOST"] = ""
 os.environ["MONITOR_SCHEDULER_ENABLED"] = "false"
+os.environ["RESUME_INTERRUPTED_JOBS"] = "false"  # tests resume explicitly
 os.environ["ALLOW_PRIVATE_CRAWL"] = "true"  # the test site runs on localhost
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

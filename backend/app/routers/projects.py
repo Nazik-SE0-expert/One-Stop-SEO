@@ -248,7 +248,7 @@ def retry_content_job(project_id: int, task_id: int, user: User = Depends(get_cu
     old = db.get(Task, task_id)
     if not old or old.project_id != project.id or old.parent_id is not None or old.task_type != "content_research_write":
         raise HTTPException(404, "Content job not found")
-    task = orchestrator.create_workflow(db, project, old.task_type, {**(old.input or {}), "retry_of": old.id})
+    task = orchestrator.create_workflow(db, project, old.task_type, {**{k: v for k, v in (old.input or {}).items() if k not in ("_resumes", "_queue")}, "retry_of": old.id})
     log_action(db, "retry_content_job", f"{task_id} -> {task.id}", user.id, project.id)
     orchestrator.submit(task.id)
     return task

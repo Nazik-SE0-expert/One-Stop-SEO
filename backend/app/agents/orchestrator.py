@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import select
 
+from ..config import settings
 from ..db import SessionLocal
 from ..models import Approval, Project, Task
 from ..services import llm
@@ -293,25 +294,50 @@ def create_workflow(db, project: Project, workflow: str, inputs: dict) -> Task:
     return task
 
 
-def recover_interrupted() -> int:
+_bulk_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bulk-content")  # one article at a time
+MAX_RESUMES = 1  # a job that keeps crashing the server is not restarted forever
+
+
+def recover_interrupted(resume: bool | None = None, synchronous: bool = False) -> int:
     """At server start nothing can still be running: jobs left as running/queued were cut off by a restart.
-    Mark them failed with a clear message (the Content Writing page offers Retry) instead of leaving them hanging."""
+    With RESUME_INTERRUPTED_JOBS on (default) each workflow is queued again once and continues after its last
+    completed step (completed steps are not run twice). Otherwise, or after one resume, it is marked failed with
+    a clear message (the Content Writing page offers Retry). Returns how many workflows were interrupted."""
+    if resume is None:
+        resume = settings.resume_interrupted_jobs
     db = SessionLocal()
+    to_resume = []
     try:
         rows = db.query(Task).filter(Task.status.in_(["running", "queued"])).all()
         for t in rows:
-            t.status = "failed"
-            t.error = "Interrupted: the server restarted while this was running. Use Retry to run it again."
-            t.finished_at = datetime.now(timezone.utc)
+            if t.parent_id is not None:  # an agent step cut off mid-way: it is run again if its workflow resumes
+                t.status, t.error = "failed", "Interrupted by a server restart."
+                t.finished_at = _now()
+        workflows = [t for t in rows if t.parent_id is None]
+        for t in workflows:
+            resumes = int((t.input or {}).get("_resumes", 0))
+            if resume and resumes < MAX_RESUMES:
+                t.status, t.error = "queued", ""
+                t.input = {**(t.input or {}), "_resumes": resumes + 1}
+                to_resume.append((t.id, (t.input or {}).get("_queue", "default")))
+            else:
+                t.status = "failed"
+                t.error = ("Interrupted: the server restarted while this was running"
+                           + (" (already resumed once)" if resume else "") + ". Use Retry to run it again.")
+                t.finished_at = _now()
         db.commit()
-        return len(rows)
     finally:
         db.close()
+    for tid, queue in to_resume:
+        submit(tid, synchronous=synchronous, queue=queue)
+    return len(workflows)
 
 
-def submit(task_id: int, synchronous: bool = False) -> None:
+def submit(task_id: int, synchronous: bool = False, queue: str = "default") -> None:
     if synchronous:
         run_workflow(task_id)
+    elif queue == "bulk":
+        _bulk_executor.submit(run_workflow, task_id)
     else:
         _executor.submit(run_workflow, task_id)
 
@@ -326,7 +352,16 @@ def run_workflow(task_id: int) -> None:
         shared: dict = {}
         failures, completed = [], 0
         steps = WORKFLOWS[wf.task_type]["steps"](wf.input)
+        # Resuming after a restart: steps that already completed are not run again; their summaries are restored.
+        done = {s.agent_name: s for s in db.scalars(select(Task).where(Task.parent_id == wf.id,
+                                                                       Task.status == "completed"))}
         for agent in steps:
+            prev = done.get(agent.name)
+            if prev is not None:
+                if not (prev.error or "").startswith("Skipped"):
+                    shared[agent.name] = (prev.input or {}).get("summary")
+                    completed += 1
+                continue
             step = Task(project_id=project.id, parent_id=wf.id, task_type=wf.task_type, agent_name=agent.name,
                         status="running", started_at=_now(), input={})
             db.add(step)

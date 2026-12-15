@@ -1,7 +1,6 @@
 """Reports and generators: PDF report, llms.txt, robots.txt, content calendar (CSV/ICS) and bulk content."""
 import csv
 import io
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from urllib.parse import urlparse
 
@@ -20,7 +19,6 @@ from ..services.crawler import Crawler, normalize_url
 from ..services.report import build_pdf
 
 router = APIRouter(prefix="/api", tags=["reports & generators"])
-_bulk = ThreadPoolExecutor(max_workers=1, thread_name_prefix="bulk-content")  # one article at a time (free LLM limits)
 
 
 def _pages(db, pid):
@@ -140,10 +138,10 @@ def bulk_content(project_id: int, body: BulkIn, user: User = Depends(get_current
     tasks = []
     for k in kws:
         inputs = orchestrator._clean_inputs("content_research_write", {**body.settings, "keyword": k})
-        t = orchestrator.create_workflow(db, p, "content_research_write", inputs)
+        t = orchestrator.create_workflow(db, p, "content_research_write", {**inputs, "_queue": "bulk"})
         tasks.append(t.id)
     for tid in tasks:
-        _bulk.submit(orchestrator.run_workflow, tid)
+        orchestrator.submit(tid, queue="bulk")  # one article at a time (free LLM limits)
     log_action(db, "bulk_content", f"{len(tasks)} keywords", user.id, project_id)
     return {"tasks": tasks, "keywords": kws,
             "note": "Articles are written one at a time. Each one waits for your review in Content Writing."}

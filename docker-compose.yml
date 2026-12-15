@@ -1,0 +1,48 @@
+# Production-like stack: PostgreSQL + FastAPI backend + Next.js frontend.
+#   1. cp .env.example .env            (set POSTGRES_PASSWORD)
+#   2. cp backend/.env.example backend/.env   (set SECRET_KEY and any API keys you have)
+#   3. docker compose up --build       ->  http://localhost:3000
+# Background jobs run inside the backend process; their state is stored in PostgreSQL and interrupted jobs
+# resume after a restart (RESUME_INTERRUPTED_JOBS). See DECISIONS.md D16 for why there is no Redis service.
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: onestopseo
+      POSTGRES_USER: onestopseo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U onestopseo -d onestopseo"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend:
+    build: ./backend
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://onestopseo:${POSTGRES_PASSWORD}@db:5432/onestopseo
+      CORS_ORIGINS: ${PUBLIC_APP_URL:-http://localhost:3000}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pgdata:

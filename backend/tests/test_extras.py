@@ -72,10 +72,11 @@ def test_report_pdf_calendar_and_bulk_endpoints(client, monkeypatch):
     pdf = client.get(f"/api/projects/{pid}/report.pdf", headers=h)
     assert pdf.status_code == 200 and pdf.content[:5] == b"%PDF-"
     ran = []
-    monkeypatch.setattr(extras._bulk, "submit", lambda fn, tid: ran.append(tid))
+    from app.agents import orchestrator
+    monkeypatch.setattr(orchestrator, "submit", lambda tid, queue="default", **_k: ran.append((tid, queue)))
     out = client.post(f"/api/projects/{pid}/content/bulk", headers=h,
                       json={"keywords": ["wedding cake lahore", "wedding cake lahore", "birthday cake"], "settings": {"min_words": 900}}).json()
-    assert out["keywords"] == ["wedding cake lahore", "birthday cake"] and ran == out["tasks"]
+    assert out["keywords"] == ["wedding cake lahore", "birthday cake"] and ran == [(t, "bulk") for t in out["tasks"]]
     tasks = {x["id"]: x for x in client.get(f"/api/projects/{pid}/tasks", headers=h).json()}
     assert tasks[out["tasks"][0]]["task_type"] == "content_research_write" and tasks[out["tasks"][0]]["status"] == "queued"
     other = register(client, "extras2@example.com")

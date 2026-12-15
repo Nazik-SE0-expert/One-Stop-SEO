@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     allow_private_integrations: bool = False
     # Allow crawling/fetching localhost and private IPs (local testing only). Off by default (SSRF guard).
     allow_private_crawl: bool = False
+    # After a restart, continue interrupted workflows from their last completed step (once per job).
+    resume_interrupted_jobs: bool = True
     access_token_minutes: int = 60 * 24
     cors_origins: str = "http://localhost:3000"
 
