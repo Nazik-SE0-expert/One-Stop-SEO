@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (116 passing after M8).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (118 passing after M9).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -61,7 +61,13 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
   - Originality: the reference's body text is never sent, and a primary colour within distance 40 of the reference's top-3 brand colours gets its hue shifted.
   - Style guide with WCAG contrast computed (text, white on primary and on secondary are auto-darkened to 4.5:1), type scale, spacing and components. Download as HTML.
   - Verified live: 3 concepts in 15 s for desertelitesafaris.com; Barlow fonts and #bc4a12 detected; hue shifts applied.
-- [ ] M9 Leads + CRM
+- [x] **M9 Leads + CRM (2026-12-15):** `services/leads.py`, `agents/leads.py`, `routers/leads.py`, page `/leads`.
+  - Discovery: OpenStreetMap category + city, geocoded with Nominatim. Dedupes by domain or name; businesses with websites come first.
+  - Home-page audit with 13 fixed checks worth 100 points in total. Opportunity score = points of failed checks. Bot blocks (401/403/429) and timeouts are "not checked" (no score), never counted as failures. robots.txt and the SSRF guard apply.
+  - Pipeline stages (new → contacted → replied → meeting → won/lost), notes, "do not contact", manual add, CSV export.
+  - Outreach: AI writes from audit findings only (no exaggeration, includes an opt-out line). It becomes a `send_outreach` Approval; it is sent once via SMTP only if configured and the lead has an e-mail (otherwise manual_required); "do not contact" is re-checked at send time. E-mails come only from OSM or the user; no scraping.
+  - Overpass now tries three public mirrors and reports their HTML error pages readably.
+  - Verified live: 5 dental clinics in Dubai in 110 s. 3 audited, 1 blocked our checker (403), 1 timed out; both shown as "not checked". The draft e-mail for a clinic with no failed checks claimed no problems.
 - [ ] M10 Reports + extras
 - [ ] M11 Deployment (Docker Compose, CI)
 - [ ] M12 Finish (testing report, user guide, demo, report outline)

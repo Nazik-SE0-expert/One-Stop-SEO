@@ -143,6 +143,7 @@ export function ApprovalsTab({ project, actions }: { project: Project; actions?:
                       onChange={(e) => setEdits({ ...edits, [a.id]: e.target.value })} /></div>
                 </div>
               )}
+              {a.action_type === "send_outreach" && <p className="mt-2 text-sm"><b>Subject:</b> {String(a.payload?.subject ?? "")}</p>}
               {a.action_type === "wordpress_update" && <p className="mt-2 text-xs text-slate-500">Approving writes this change to WordPress now, reads it back to verify it, and keeps a backup so you can roll it back.{typeof a.payload?.link === "string" && <> <a className="text-blue-700" href={a.payload.link} target="_blank" rel="noreferrer">Open page</a></>}</p>}
               {a.action_type === "update_external_page" && <p className="mt-2 text-xs text-slate-500">No CMS is connected: approving records your decision, and you apply the change in your website editor.</p>}
               {(() => {

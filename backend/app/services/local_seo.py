@@ -22,7 +22,9 @@ from urllib.parse import urlparse
 import httpx
 
 UA = "OneStopSEO/1.0 (open-source local SEO research tool)"
-OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]
+# Public instances listed on the OSM wiki. Only the category words and map coordinates are sent.
+OVERPASS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter"]
 
 
 # ------------------------------------------------------------------ NAP
@@ -221,6 +223,7 @@ def parse_overpass(data: dict, lat: float, lng: float, own_domain: str = "") -> 
         out.append({"name": name, "category": t.get("shop") or t.get("amenity") or t.get("tourism") or t.get("office")
                     or t.get("craft") or "", "website": web, "domain": dom, "is_you": bool(own_domain and dom == own_domain),
                     "phone": t.get("phone") or t.get("contact:phone") or "", "opening_hours": t.get("opening_hours", ""),
+                    "email": t.get("email") or t.get("contact:email") or "",
                     "address": ", ".join(x for x in (t.get("addr:housenumber"), t.get("addr:street"), t.get("addr:city")) if x),
                     "distance_km": _dist_km(lat, lng, plat, plng) if plat and plng else None,
                     "osm_url": f"https://www.openstreetmap.org/{el.get('type')}/{el.get('id')}",
@@ -230,7 +233,7 @@ def parse_overpass(data: dict, lat: float, lng: float, own_domain: str = "") -> 
 
 def osm_competitors(keyword: str, lat: float, lng: float, radius_km: float = 5, own_domain: str = "") -> dict:
     errs = []
-    for server in [*OVERPASS, OVERPASS[0]]:  # public servers are often busy: next one, then the first again
+    for server in OVERPASS:  # public servers are often busy: try the next one
         try:
             r = httpx.post(server, data={"data": overpass_query(keyword, lat, lng, radius_km)},
                            headers={"User-Agent": UA}, timeout=60)
@@ -239,6 +242,11 @@ def osm_competitors(keyword: str, lat: float, lng: float, radius_km: float = 5, 
                 time.sleep(6)
                 continue
             r.raise_for_status()
+            if "json" not in r.headers.get("content-type", ""):  # Overpass reports overload as an HTML page
+                remark = re.search(r"<strong[^>]*>(.*?)</strong>\s*(.*?)</p>", r.text, re.S)
+                errs.append(f"{urlparse(server).netloc}: " + (re.sub(r"<[^>]+>|\s+", " ", " ".join(remark.groups())).strip()[:120]
+                                                              if remark else "busy (no JSON)"))
+                continue
             rows = parse_overpass(r.json(), lat, lng, own_domain)
             break
         except (httpx.HTTPError, ValueError) as e:

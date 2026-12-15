@@ -23,7 +23,9 @@ def test_every_project_route_hides_foreign_data(client):
     """Route sweep: a user from another organisation gets 404 (or a validation error) on EVERY route that
     takes a project / contact / approval / page / task id — never data, never a 500."""
     owner, stranger, pid, cid = _setup(client)
-    ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home"}
+    lead = client.post(f"/api/projects/{pid}/leads", headers=owner, json={"name": "Prospect", "website": "https://p.com"}).json()["id"]
+    ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
+           "lead_id": lead}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)

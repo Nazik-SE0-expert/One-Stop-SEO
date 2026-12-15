@@ -250,3 +250,26 @@ class Integration(Base):
     info: Mapped[dict] = mapped_column(JSON, default=dict)
     created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Lead(Base):
+    """A prospect business (CRM). Found on OpenStreetMap or added by hand; audited with the public website only."""
+    __tablename__ = "leads"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(300))
+    website: Mapped[str] = mapped_column(String(500), default="")
+    domain: Mapped[str] = mapped_column(String(300), default="", index=True)
+    email: Mapped[str] = mapped_column(String(255), default="")
+    phone: Mapped[str] = mapped_column(String(60), default="")
+    address: Mapped[str] = mapped_column(String(500), default="")
+    category: Mapped[str] = mapped_column(String(120), default="")
+    source: Mapped[str] = mapped_column(String(120), default="manual")  # openstreetmap | manual | csv
+    source_url: Mapped[str] = mapped_column(String(500), default="")
+    stage: Mapped[str] = mapped_column(String(30), default="new")  # new|contacted|replied|meeting|won|lost
+    score: Mapped[int | None] = mapped_column(Integer, nullable=True)  # opportunity score (higher = more to fix)
+    audit: Mapped[dict] = mapped_column(JSON, default=dict)
+    notes: Mapped[str] = mapped_column(Text, default="")
+    do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

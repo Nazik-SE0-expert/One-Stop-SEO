@@ -24,6 +24,8 @@ def execute(db, approval: Approval) -> None:
         _apply_page_field(db, project, approval)
     elif approval.action_type == "wordpress_update":
         _apply_wordpress(db, approval)
+    elif approval.action_type == "send_outreach":
+        _send_outreach(db, project, approval)
     elif approval.action_type == "update_external_page":
         approval.execution_status = "manual_required"
         approval.execution_detail = ("No CMS integration is connected, so this change was not applied "
@@ -78,6 +80,48 @@ def _apply_wordpress(db, approval: Approval) -> None:
         return
     approval.execution_status, approval.execution_detail = res["status"], res["detail"]
     approval.backup_value = json.dumps(res["backup"]) if res["backup"] else ""
+
+
+def _send_outreach(db, project, approval: Approval) -> None:
+    """One approved e-mail to one lead. Re-checks 'do not contact' at send time; SMTP only if configured."""
+    from datetime import datetime, timezone
+    from ..models import Lead
+    lead = db.get(Lead, (approval.payload or {}).get("lead_id") or 0)
+    if not lead or lead.project_id != project.id:
+        approval.execution_status, approval.execution_detail = "failed", "The lead no longer exists."
+        return
+    if lead.do_not_contact:
+        approval.execution_status, approval.execution_detail = "failed", "This lead is marked 'do not contact'. Not sent."
+        return
+    subject = (approval.payload or {}).get("subject") or "Hello"
+    body = approval.proposed_value
+    if not (settings.smtp_host and settings.smtp_from) or not lead.email:
+        approval.execution_status = "manual_required"
+        approval.execution_detail = ("Approved but not sent: " + ("no e-mail address for this lead. " if not lead.email else "")
+                                     + ("no SMTP is configured. " if not (settings.smtp_host and settings.smtp_from) else "")
+                                     + "Copy the message and send it yourself, then move the lead to 'contacted'.")
+        return
+    sender = project.business_name or project.project_name
+    msg = EmailMessage()
+    msg["From"] = f"{sender} <{settings.smtp_from}>"
+    msg["To"] = lead.email
+    msg["Subject"] = subject
+    msg["List-Unsubscribe"] = f"<mailto:{settings.smtp_from}?subject=unsubscribe>"
+    msg.set_content(body)
+    try:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
+            if settings.smtp_use_tls:
+                smtp.starttls()
+            if settings.smtp_username:
+                smtp.login(settings.smtp_username, settings.smtp_password)
+            smtp.send_message(msg)
+    except (smtplib.SMTPException, OSError) as e:
+        approval.execution_status, approval.execution_detail = "failed", f"Sending failed: {str(e)[:200]}"
+        return
+    approval.execution_status, approval.execution_detail = "applied", f"Sent to {lead.email}."
+    if lead.stage == "new":
+        lead.stage = "contacted"
+    lead.updated_at = datetime.now(timezone.utc)
 
 
 def _rollback_wordpress(db, approval: Approval) -> None:
