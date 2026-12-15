@@ -94,3 +94,10 @@ def _no_live_free_serp(monkeypatch):
     from app.services import research_sources as rs
     monkeypatch.setattr(rs, "free_serp", lambda q, country, exclude_domain="", limit=10: rs.record(
         "free_serp", "DuckDuckGo", status="no_data", data={"organic": []}))
+
+
+@pytest.fixture(autouse=True)
+def _no_live_trends(monkeypatch):
+    """Tests never call Google Trends."""
+    from app.services import keyword_free
+    monkeypatch.setattr(keyword_free, "trends", lambda kws, cc="", timeframe="": {"status": "no_data", "series": {}})

@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (87 passing after M3).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (92 passing after M4).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -19,7 +19,13 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
   - Social posts: Facebook, X thread, LinkedIn and YouTube (title, description, tags, script outline, Shorts ideas), written by the AI from the article's facts only. OG/Twitter tags are built from the draft.
   - Verified with Groq on a real 6.8k-word article (social posts in 3.1 s; DOCX with 68 headings).
   - 87 tests pass.
-- [ ] M4 Keyword Research
+- [x] **M4 Keyword Research (2026-12-15):** `services/keyword_free.py`.
+  - Google Autocomplete fan-out: 54 queries covering A–Z, question words, prepositions and comparisons, in parallel, with failures recorded.
+  - Estimated difficulty from the live DuckDuckGo SERP (D13).
+  - Google Trends monthly relative interest via the public endpoints (D12).
+  - Explorer free mode now uses these, so without a paid key there are real suggestions instead of only AI ideas. UI: free-sources banner, "est." KD badge with evidence tooltip, trend source label.
+  - Verified live: "desert safari dubai" (UAE) gave 347 keywords from 54 queries (0 failed) and 8 KD estimates in 39 s. Trends works but is sometimes rate-limited (429).
+  - 92 tests pass.
 - [ ] M5 AI Visibility Checker
 - [ ] M6 Local SEO + GBP
 - [ ] M7 WordPress auto-fix

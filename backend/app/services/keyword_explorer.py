@@ -9,12 +9,13 @@ Nothing is estimated: a metric without a provider value stays None and the UI sh
 import math
 import re
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 import httpx
 
 from ..config import settings
-from . import seo_provider
+from . import keyword_free, seo_provider
 from .research_sources import language_code
 
 STOP = {"the", "a", "an", "and", "or", "for", "of", "in", "on", "to", "with", "best", "top", "near", "me", "how",
@@ -230,10 +231,32 @@ def topical_map(clusters: list[dict], rows_by_kw: dict[str, dict], seed: str) ->
     return {"pillar": pillar["name"], "pages": pages}
 
 
+def _free_metrics(rows: list[dict], seed: str, country: str, info: dict, n_kd: int = 8, n_trend: int = 5) -> None:
+    """Without a paid provider: estimated difficulty from the live free SERP for the seed and the shortest
+    suggestions, and Google Trends interest for the top few. Every value keeps its own label."""
+    picked = sorted(rows, key=lambda r: (r["keyword"] != seed, len(r["keyword"].split()), r["keyword"]))
+    kd = {}
+    with ThreadPoolExecutor(4) as pool:
+        for r, est in zip(picked[:n_kd], pool.map(lambda r: keyword_free.serp_difficulty(r["keyword"], country),
+                                                    picked[:n_kd])):
+            r["difficulty_est"] = est
+            kd[r["keyword"]] = est.get("value")
+    info["difficulty_estimates"] = {"keywords": kd, "label": "estimated", "source": "live free SERP (DuckDuckGo)"}
+    from .local_keywords import COUNTRY_CC  # local import: local_keywords imports this module
+    cc = COUNTRY_CC.get((country or "").strip().lower(), "")
+    tr = keyword_free.trends([r["keyword"] for r in picked[:n_trend]], cc)
+    info["trends"] = {k: v for k, v in tr.items() if k != "series"}
+    for r in picked[:n_trend]:
+        series = tr.get("series", {}).get(r["keyword"])
+        if series:
+            r["trend"], r["trend_label"] = series, "Google Trends (relative 0-100)"
+
+
 def explore(seed: str, country: str, language: str, locations: list[str], domain: str = "",
             limit: int = 300) -> dict:
     seed = " ".join(seed.lower().split())
     errors, counts, mode = [], {}, "provider"
+    free_info: dict = {}
     rows: list[dict] = []
     if settings.seo_provider_enabled:
         rows, errors, counts = provider_keywords(seed, country, language, locations, limit)
@@ -249,6 +272,12 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
                   "intent_label": None, "trend": [], "source": "local pattern"} for k in local_variants(seed, locations)]
         rows.append({"keyword": seed, "volume": None, "cpc": None, "competition": None, "difficulty": None,
                      "intent": None, "intent_label": None, "trend": [], "source": "seed"})
+        free = keyword_free.expand(seed, country, language)
+        free_info["autocomplete"] = {k: free[k] for k in ("queries", "failed", "errors", "fetched_at")}
+        if free["rows"]:
+            mode = "free_sources"
+        rows += [{**r, "volume": None, "cpc": None, "competition": None, "difficulty": None, "intent": None,
+                  "intent_label": None, "trend": []} for r in free["rows"][:limit]]
 
     # merge duplicates, keeping provider metrics over empty ones
     merged: dict[str, dict] = {}
@@ -291,6 +320,8 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         r.pop("source", None)
 
     rows_list = list(merged.values())
+    if mode != "provider" and rows_list:
+        _free_metrics(rows_list, seed, country, free_info)
     clusters = cluster(rows_list, seed)
     by_kw = {r["keyword"]: r for r in rows_list}
     tmap = topical_map(clusters, by_kw, seed)
@@ -323,7 +354,7 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
     return {
         "seed": seed, "country": country, "language": language, "locations": locations, "domain": clean_domain(domain),
         "generated_at": _now(), "mode": mode, "provider": seo_provider.PROVIDER_NAME if mode == "provider" else None,
-        "provider_calls": counts, "errors": errors, "summary": summary,
+        "provider_calls": counts, "errors": errors, "summary": summary, "free_sources": free_info,
         "rows": sorted(rows_list, key=lambda r: (-(r["opportunity"] or -1), -(r["volume"] or -1))),
         "clusters": clusters, "topical_map": tmap,
         "content_gaps": [{"keyword": r["keyword"], "volume": r["volume"], "difficulty": r["difficulty"],

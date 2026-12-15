@@ -16,12 +16,18 @@ export type KwRow = {
   sources: string[]; position: number | null; ranking_url: string | null; words: number; long_tail: boolean;
   low_competition: boolean; local: boolean; question: boolean; trend_change: number | null;
   opportunity: number | null; cluster_id: number; cluster: string; role: "primary" | "secondary" | "other";
+  difficulty_est?: { value: number | null; label: string; method?: string; reason?: string;
+    evidence?: { results: number; strong_sites: string[]; exact_match_titles: number; home_pages: number; source: string } };
+  trend_label?: string;
 };
 type Cluster = { id: number; name: string; keywords: string[]; size: number; total_volume: number | null; avg_difficulty: number | null; main_intent: string | null };
 type MapPage = { cluster_id: number; role: string; primary_keyword: string; secondary_keywords: string[]; page_type: string; total_volume: number | null; avg_difficulty: number | null; already_ranking: string[] };
 export type Explorer = {
   seed: string; country: string; language: string; locations: string[]; domain: string; generated_at: string;
-  mode: "provider" | "ai_ideas" | "no_provider"; provider: string | null; errors: string[];
+  mode: "provider" | "ai_ideas" | "no_provider" | "free_sources"; provider: string | null; errors: string[];
+  free_sources?: { autocomplete?: { queries: number; failed: number; errors: string[]; fetched_at: string };
+    difficulty_estimates?: { keywords: Record<string, number | null>; label: string; source: string };
+    trends?: { status: string; error?: string; source?: string; note?: string; fetched_at?: string } };
   summary: { keywords: number; with_metrics: number; total_volume: number | null; avg_difficulty: number | null; intents: Record<string, number>; long_tail: number; low_competition: number; local: number; questions: number; ranking: number; clusters: number };
   rows: KwRow[]; clusters: Cluster[]; topical_map: { pillar: string | null; pages: MapPage[] };
   content_gaps: { keyword: string; volume: number | null; difficulty: number | null; intent: string; opportunity: number | null }[];
@@ -154,7 +160,15 @@ function ExplorerView({ r, selected }: { r: AgentResult<Explorer>; selected: Sel
         <b className="text-slate-900">“{o.seed}”</b> · {o.locations.length ? `${o.locations.join(", ")}, ` : ""}{o.country} · {o.language}{o.domain && <> · rankings for <b>{o.domain}</b></>} · {fmtDate(o.generated_at)} <DataLabel label={r.data_label} />
         {o.provider && <span className="text-xs">source: {o.provider}</span>}
       </div>
-      {o.mode !== "provider" && <NoProviderNote what="Search volume, difficulty, CPC and trends" />}
+      {o.mode !== "provider" && <NoProviderNote what={o.mode === "free_sources" ? "Search volume, CPC and vendor keyword difficulty" : "Search volume, difficulty, CPC and trends"} />}
+      {o.free_sources?.autocomplete && (
+        <div className="rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-600">
+          <b className="text-slate-800">Free sources used:</b> Google Autocomplete, {o.free_sources.autocomplete.queries} live queries (A–Z, questions, prepositions, comparisons)
+          {o.free_sources.autocomplete.failed > 0 && `, ${o.free_sources.autocomplete.failed} failed`} <DataLabel label="provider" />
+          {o.free_sources.difficulty_estimates && <> · difficulty <b>estimated</b> for {Object.keys(o.free_sources.difficulty_estimates.keywords).length} keywords from the live free search results <DataLabel label="heuristic" /></>}
+          {" · "}Google Trends: {o.free_sources.trends?.status === "ok" ? <>relative interest for the top keywords <DataLabel label="provider" /></> : <span className="text-amber-700">unavailable ({o.free_sources.trends?.error || o.free_sources.trends?.status || "not run"})</span>}.
+          {" "}No search volumes: there is no free source for them, so they stay n/a.
+        </div>)}
       {o.mode === "ai_ideas" && <p className="text-sm text-slate-600">These ideas were suggested by the AI model and have <b>no metrics</b>; intent is a rule-based guess.</p>}
       {o.errors.length > 0 && <details className="rounded-md bg-red-50 p-3 text-sm text-red-700"><summary>{o.errors.length} data source error(s)</summary><ul className="mt-1 list-disc pl-5">{o.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></details>}
 
@@ -339,10 +353,13 @@ function KeywordTable({ o }: { o: Explorer }) {
                     <div className="text-[11px] text-slate-400">{r.cluster} · {r.sources.join(", ")}</div>
                   </td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{fmtNum(r.volume) ?? <span className="text-xs italic text-slate-400">n/a</span>}</td>
-                  <td className="px-2 py-1.5"><KdBadge kd={r.difficulty} /></td>
+                  <td className="px-2 py-1.5">{r.difficulty === null && r.difficulty_est?.value != null
+                    ? <span title={`Estimated from the live free search results: ${r.difficulty_est.evidence?.strong_sites.length ?? 0} very strong sites, ${r.difficulty_est.evidence?.exact_match_titles ?? 0} exact-match titles, ${r.difficulty_est.evidence?.home_pages ?? 0} home pages in the top ${r.difficulty_est.evidence?.results ?? 10}. ${r.difficulty_est.method ?? ""}`}>
+                        <KdBadge kd={r.difficulty_est.value} /><span className="ml-0.5 text-[10px] text-slate-400">est.</span></span>
+                    : <KdBadge kd={r.difficulty} />}</td>
                   <td className="px-2 py-1.5"><IntentTag intent={r.intent} label={r.intent_label} /></td>
                   <td className="px-2 py-1.5 text-right tabular-nums">{r.cpc !== null ? `$${r.cpc.toFixed(2)}` : <span className="text-xs text-slate-400">—</span>}</td>
-                  <td className="px-2 py-1.5"><Sparkline values={r.trend} /></td>
+                  <td className="px-2 py-1.5" title={r.trend_label}><Sparkline values={r.trend} /></td>
                   <td className={`px-2 py-1.5 text-right tabular-nums ${r.trend_change === null ? "text-slate-300" : r.trend_change >= 0 ? "text-green-700" : "text-red-600"}`}>{r.trend_change === null ? "—" : `${r.trend_change > 0 ? "+" : ""}${r.trend_change}%`}</td>
                   {o.domain && <td className="px-2 py-1.5">{r.position ? <a className={`font-semibold ${r.position <= 3 ? "text-green-700" : r.position <= 10 ? "text-blue-700" : "text-amber-600"}`} href={r.ranking_url ?? undefined} target="_blank" rel="noreferrer" title={r.ranking_url ?? ""}>#{r.position}</a> : <span className="text-xs text-slate-400">—</span>}</td>}
                   <td className="w-36 px-2 py-1.5">{r.opportunity === null ? <span className="text-xs italic text-slate-400" title="Needs volume and difficulty">n/a</span>
