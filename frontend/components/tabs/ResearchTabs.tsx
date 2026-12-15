@@ -1,8 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { AgentResult, Project, api } from "@/lib/api";
-import { Card, DataLabel, Empty, Field, inputCls, Pill } from "../ui";
+import { Button, Card, DataLabel, Empty, ErrorText, Field, inputCls, Pill } from "../ui";
+import { GraphNode, SiteGraph } from "../viz/SiteGraph";
+import { download } from "../research/Library";
 import { fmtDate, lines, RunWorkflow, Unavailable, useData } from "./common";
 import { PageSpeedCard } from "./AgentTabs";
 import KeywordExplorer from "../insights/KeywordExplorer";
@@ -29,37 +32,97 @@ type AuditSummary = {
   issues_by_severity: Record<string, number>; robots_txt_found: boolean; sitemap_found: boolean; crawled_at: string;
   blocked_by_robots: number; checks_run?: number; avg_response_ms?: number | null; ssl_days_left?: number | null;
   sitemap_urls?: number; external_links_checked?: number; images_checked?: number; crawl_complete?: boolean;
+  start_url?: string; skipped_by_pattern?: number; patterns?: { include: string[]; exclude: string[]; sitemap_url: string };
 };
+type Live = { task_id: number | null; status: string | null; error?: string;
+  live: { stage: string; done: number; total: number; queued?: number; graph?: { nodes: [string, number | null, number | null][]; edges: [number, number][] } } | null };
+type Graph = { nodes: (GraphNode & { id: number })[]; edges: [number, number][]; orphans: number; note: string };
+type Win = { issue_type: string; title: string; severity: string; category: string; pages: number; urls: string[]; effort: string; why: string; fix: string };
 
 export function AuditTab({ project }: { project: Project }) {
   const audit = useData<AuditData>(`/api/projects/${project.id}/audit`);
   const summary = useData<AgentResult<AuditSummary>[]>(`/api/projects/${project.id}/results?result_type=audit_summary`);
-  const [maxPages, setMaxPages] = useState("50");
-  const [psi, setPsi] = useState(false);
+  const [form, setForm] = useState({ url: project.website_url || "", max: "50", psi: false, include: "", exclude: "", sitemap: "" });
   const [sev, setSev] = useState("all");
   const [cat, setCat] = useState("all");
   const [psiKey, setPsiKey] = useState(0);
+  const [live, setLive] = useState<Live | null>(null);
+  const [startErr, setStartErr] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [doneKey, setDoneKey] = useState(0);
   const s = summary.data?.[0]?.output;
   const all = audit.data?.issues ?? [];
   const issues = all.filter((i) => (sev === "all" || i.severity === sev) && (cat === "all" || i.category === cat));
   const cats = audit.data?.categories ?? {};
-  const reload = () => { audit.reload(); summary.reload(); setPsiKey((k) => k + 1); };
+  const running = live?.status === "queued" || live?.status === "running";
+  const reload = useCallback(() => { audit.reload(); summary.reload(); setPsiKey((k) => k + 1); setDoneKey((k) => k + 1); }, [audit, summary]);
 
+  // real crawl progress: polled while an audit of this site is running (also picks up one started elsewhere)
+  useEffect(() => {
+    let stop = false, wasRunning = false, timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      try {
+        const l = await api.get<Live>(`/api/projects/${project.id}/audit/live`);
+        if (stop) return;
+        setLive(l);
+        const r = l.status === "queued" || l.status === "running";
+        if (wasRunning && !r) reload();
+        wasRunning = r;
+        if (r) timer = setTimeout(tick, 1500);
+      } catch { /* the next start retries */ }
+    };
+    tick();
+    return () => { stop = true; clearTimeout(timer); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project.id, starting]);
+
+  async function start() {
+    setStartErr(""); setStarting(true);
+    try {
+      await api.post(`/api/projects/${project.id}/workflows`, { workflow: "site_audit", inputs: {
+        website_url: form.url.trim(), url: form.url.trim(), max_pages: Number(form.max) || 50, pagespeed: form.psi,
+        include: lines(form.include), exclude: lines(form.exclude), sitemap_url: form.sitemap.trim() } });
+    } catch (e) { setStartErr(e instanceof Error ? e.message : "Could not start"); }
+    setStarting(false);
+  }
+
+  const lg = live?.live?.graph;
   return (
     <div className="space-y-4">
-      <Card title={`Website Audit Agent${audit.data ? ` (${Object.keys(audit.data.checks).length} checks)` : ""}`}>
-        {!project.website_url ? <Empty>Add a website URL in the Overview tab to run an audit.</Empty> : (
-          <div className="flex flex-wrap items-end gap-4">
-            <Field label="Max pages"><input className={`${inputCls} w-24`} value={maxPages} onChange={(e) => setMaxPages(e.target.value)} /></Field>
-            <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={psi} onChange={(e) => setPsi(e.target.checked)} />
-              Also run Google PageSpeed (Core Web Vitals)</label>
-            <RunWorkflow projectId={project.id} workflow="site_audit" label={`Crawl ${project.website_url}`}
-              inputs={() => ({ max_pages: Number(maxPages) || 50, pagespeed: psi })} onDone={reload} />
+      <Card title={`Audit a website${audit.data ? ` · ${Object.keys(audit.data.checks).length} checks` : ""}`}>
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_120px_auto] md:items-end">
+          <Field label="Website"><input className={inputCls} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://example.com" /></Field>
+          <Field label="Max pages"><input className={inputCls} type="number" min={1} max={500} value={form.max} onChange={(e) => setForm({ ...form, max: e.target.value })} /></Field>
+          <button onClick={start} disabled={starting || running || !/^(https?:\/\/)?[^\s/]+\.[^\s]+/.test(form.url.trim())}
+            className="h-10 rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-black disabled:opacity-50">
+            {running ? "Crawling…" : starting ? "Starting…" : "Start audit"}</button>
+        </div>
+        <details className="mt-3 text-sm">
+          <summary className="cursor-pointer text-slate-600">More options: only some sections, skip sections, sitemap, PageSpeed</summary>
+          <div className="mt-2 grid gap-3 md:grid-cols-3">
+            <Field label="Only crawl URLs containing" hint="One per line, e.g. /blog/ or /product/*/reviews"><textarea className={inputCls} rows={2} value={form.include} onChange={(e) => setForm({ ...form, include: e.target.value })} /></Field>
+            <Field label="Skip URLs containing" hint="One per line, e.g. /tag/ or ?page="><textarea className={inputCls} rows={2} value={form.exclude} onChange={(e) => setForm({ ...form, exclude: e.target.value })} /></Field>
+            <Field label="Sitemap URL (optional)" hint="Used in addition to /sitemap.xml and robots.txt"><input className={inputCls} value={form.sitemap} onChange={(e) => setForm({ ...form, sitemap: e.target.value })} placeholder="https://example.com/page-sitemap.xml" /></Field>
           </div>
-        )}
-        <p className="mt-2 text-xs text-slate-500">Checks crawlability and indexing, content, links, images, speed, security, mobile and accessibility, structured data and international settings.
-          The crawler respects robots.txt, waits between requests, and only visits pages on this site. PageSpeed sends your start URL to Google.</p>
+          <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={form.psi} onChange={(e) => setForm({ ...form, psi: e.target.checked })} />
+            Also run Google PageSpeed (Core Web Vitals; sends the start URL to Google)</label>
+        </details>
+        <ErrorText error={startErr} />
+        <p className="mt-2 text-xs text-slate-500">The crawler respects robots.txt, waits between requests, and only visits pages on this site.</p>
       </Card>
+
+      {running && (
+        <Card title={<span className="flex items-center gap-2"><span className="running-dot" /> {live?.live?.stage ?? "Waiting to start"}</span>}>
+          {live?.live && live.live.total > 0 && <>
+            <div className="mb-1 flex justify-between text-xs text-slate-600"><span><b className="text-slate-900">{live.live.done}</b> pages crawled of at most {live.live.total}</span>
+              {live.live.queued !== undefined && <span>{live.live.queued} links waiting</span>}</div>
+            <div className="mb-3 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-1.5 rounded-full bg-violet-600 transition-all duration-500" style={{ width: `${Math.min(100, (100 * live.live.done) / live.live.total)}%` }} /></div></>}
+          {lg && lg.nodes.length > 0
+            ? <SiteGraph nodes={lg.nodes.map(([path, status, depth]) => ({ path, status, depth }))} edges={lg.edges} height={360} />
+            : <p className="text-sm text-slate-500">The graph appears as soon as the first page is crawled.</p>}
+          <p className="mt-2 text-xs text-slate-500">Live from the crawler: every dot is a page actually fetched, every line a link found on it.</p>
+        </Card>)}
+      {live?.status === "failed" && live.error && <ErrorText error={`The last audit failed: ${live.error}`} />}
       {s && (
         <div className="grid gap-4 sm:grid-cols-4">
           {[["Health score", s.health_score ?? "n/a"], ["Pages crawled", s.pages_crawled], ["Issues", s.issues_total],
@@ -69,10 +132,11 @@ export function AuditTab({ project }: { project: Project }) {
             </div>
           ))}
           <p className="text-xs text-slate-500 sm:col-span-4">
-            <DataLabel label="measured" /> Crawled {fmtDate(s.crawled_at)}{s.crawl_complete === false && " (page limit reached: partial crawl)"}. robots.txt {s.robots_txt_found ? "found" : "missing"},
+            <DataLabel label="measured" /> {s.start_url && <><b>{s.start_url}</b> · </>}Crawled {fmtDate(s.crawled_at)}{s.crawl_complete === false && " (page limit reached: partial crawl)"}. robots.txt {s.robots_txt_found ? "found" : "missing"},
             sitemap {s.sitemap_found ? `found (${s.sitemap_urls ?? 0} URLs)` : "missing"}, {s.blocked_by_robots} URL(s) skipped by robots.txt
             {s.avg_response_ms != null && `, average response ${s.avg_response_ms} ms`}{s.ssl_days_left != null && `, SSL valid for ${s.ssl_days_left} more days`}
-            {s.external_links_checked != null && `, ${s.external_links_checked} external links and ${s.images_checked} images checked`}. {s.health_score_note}
+            {s.external_links_checked != null && `, ${s.external_links_checked} external links and ${s.images_checked} images checked`}
+            {!!s.skipped_by_pattern && `, ${s.skipped_by_pattern} URL(s) left out by your patterns`}. {s.health_score_note}
           </p>
         </div>
       )}
@@ -85,8 +149,9 @@ export function AuditTab({ project }: { project: Project }) {
           })}
         </div>
       )}
+      {s && !running && <AuditResults key={`results-${doneKey}`} projectId={project.id} />}
       {audit.data?.analysis && <SiteAnalysisCard a={audit.data.analysis} />}
-      <PageSpeedCard key={psiKey} projectId={project.id} />
+      <PageSpeedCard key={`psi-${psiKey}`} projectId={project.id} />
       {audit.data && all.length > 0 && (
         <Card title={`Issues (${issues.length})`} actions={<>
           <select className={inputCls} value={sev} onChange={(e) => setSev(e.target.value)}>
@@ -127,6 +192,67 @@ export function AuditTab({ project }: { project: Project }) {
 }
 
 const short = (u: string) => { try { const x = new URL(u); return x.pathname + x.search || "/"; } catch { return u; } };
+
+/** After an audit: the site graph, Quick Wins, and the two ways forward (fix it yourself, or on WordPress with approval). */
+function AuditResults({ projectId }: { projectId: number }) {
+  const graph = useData<Graph>(`/api/projects/${projectId}/audit/graph`);
+  const wins = useData<{ items: Win[]; method: string }>(`/api/projects/${projectId}/audit/quick-wins`);
+  const wp = useData<{ connected: boolean; base_url?: string }>(`/api/projects/${projectId}/integrations/wordpress`);
+  const [err, setErr] = useState("");
+  const [open, setOpen] = useState<string | null>(null);
+  const get = (path: string, name: string) => { setErr(""); download(path, name).catch((e) => setErr(e instanceof Error ? e.message : "Download failed")); };
+  const g = graph.data;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Card title={<span>Site structure <DataLabel label="measured" /></span>}>
+          {!g ? <div className="skeleton h-80" /> : g.nodes.length === 0 ? <Empty>No crawled pages saved.</Empty> : <>
+            <SiteGraph nodes={g.nodes} edges={g.edges} />
+            <p className="mt-2 text-xs text-slate-500">{g.orphans > 0 ? <><b className="text-red-700">{g.orphans} orphan page{g.orphans > 1 ? "s" : ""}</b> (red ring). </> : "No orphan pages. "}{g.note} Hover a dot for details.</p></>}
+        </Card>
+        <Card title={<span>Quick wins <DataLabel label="heuristic" /></span>}>
+          {!wins.data ? <div className="skeleton h-80" /> : wins.data.items.length === 0 ? <Empty>No low-effort fixes found.</Empty> : <>
+            <ol className="space-y-2">{wins.data.items.map((w, n) => (
+              <li key={w.issue_type} className="rounded-lg border border-slate-200 p-2.5">
+                <button className="flex w-full items-start gap-2 text-left" onClick={() => setOpen(open === w.issue_type ? null : w.issue_type)}>
+                  <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-slate-900 text-xs font-bold text-white">{n + 1}</span>
+                  <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-slate-900">{w.title}</span>
+                    <span className="text-xs text-slate-500">{w.pages} page{w.pages > 1 ? "s" : ""} · {w.severity} · {w.category}</span></span>
+                  <span className="text-slate-400">{open === w.issue_type ? "−" : "+"}</span></button>
+                {open === w.issue_type && <div className="mt-2 space-y-1 pl-8 text-xs text-slate-600">
+                  {w.why && <p><b>Why:</b> {w.why}</p>}{w.fix && <p><b>Fix:</b> {w.fix}</p>}
+                  <ul className="max-h-32 overflow-y-auto">{w.urls.map((u) => <li key={u} className="truncate"><a href={u} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline">{u}</a></li>)}</ul></div>}
+              </li>))}</ol>
+            <p className="mt-2 text-[11px] text-slate-500">{wins.data.method}</p></>}
+        </Card>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="card-lift rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Option A</div>
+          <h3 className="text-lg font-semibold text-slate-900">Keep the report and fix it yourself</h3>
+          <p className="mt-1 text-sm text-slate-600">A printable checklist in priority order (one tick box per page), the full report, and a spreadsheet for your developer.</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button onClick={() => get(`/api/projects/${projectId}/audit/report.pdf?kind=checklist`, "audit-checklist.pdf")}>Fix checklist (PDF)</Button>
+            <Button variant="secondary" onClick={() => get(`/api/projects/${projectId}/audit/checklist.csv`, "audit-checklist.csv")}>Checklist (CSV)</Button>
+            <Button variant="secondary" onClick={() => get(`/api/projects/${projectId}/audit/report.pdf`, "audit-report.pdf")}>Full report (PDF)</Button>
+          </div>
+        </div>
+        <div className="card-lift rounded-xl border border-violet-200 bg-violet-50/40 p-5 shadow-sm">
+          <div className="text-xs font-bold uppercase tracking-wide text-violet-700">Option B</div>
+          <h3 className="text-lg font-semibold text-slate-900">Fix it on WordPress, with your approval</h3>
+          <p className="mt-1 text-sm text-slate-600">Connect with an application password (never your login password). The agent proposes alt text, internal links and meta descriptions;
+            nothing is written until you approve each change, every change is checked by reading it back, and can be rolled back.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Link href={`/wordpress?project=${projectId}`} className="rounded-md bg-violet-700 px-3 py-2 text-sm font-semibold text-white hover:bg-violet-800">
+              {wp.data?.connected ? "Propose and review fixes" : "Connect WordPress"}</Link>
+            <span className="text-xs text-slate-500">{wp.data?.connected ? <>Connected: {wp.data.base_url}</> : "Not connected. Other site builders: use Option A."}</span>
+          </div>
+        </div>
+      </div>
+      <ErrorText error={err} />
+    </div>
+  );
+}
 
 function SiteAnalysisCard({ a }: { a: SiteAnalysis }) {
   const [tab, setTab] = useState<"cannibal" | "links" | "ai" | "content">("cannibal");

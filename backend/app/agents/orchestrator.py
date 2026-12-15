@@ -76,7 +76,7 @@ WORKFLOWS = {
 
 # Inputs each workflow accepts (used to validate the orchestrator's plan).
 WORKFLOW_INPUTS = {
-    "site_audit": {"max_pages": int, "pagespeed": bool},
+    "site_audit": {"max_pages": int, "pagespeed": bool, "url": str, "include": list, "exclude": list, "sitemap_url": str},
     "keyword_research": {"seed_keyword": str, "country": str},
     "competitor_analysis": {"competitors": list},
     "roadmap": {"goals": str},

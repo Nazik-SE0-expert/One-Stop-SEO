@@ -2,6 +2,7 @@
 
 Everything this module returns is MEASURED data: collected directly from the website.
 """
+import fnmatch
 import hashlib
 import ipaddress
 import json
@@ -112,6 +113,7 @@ class CrawlResult:
     external_status: dict[str, int | str | None] = field(default_factory=dict)
     image_status: dict[str, dict] = field(default_factory=dict)
     site: dict = field(default_factory=dict)  # site-level checks (headers, favicon, soft 404, SSL, ...)
+    skipped_by_pattern: list[str] = field(default_factory=list)  # left out by the user's include/exclude patterns
 
 
 def normalize_url(url: str) -> str:
@@ -368,11 +370,31 @@ def ssl_days_left(host: str, timeout: float = 8.0) -> int | None:
         return None
 
 
+def url_matches(url: str, pattern: str) -> bool:
+    """A user pattern matches a URL's path (and query): '*' is a wildcard, otherwise it is a plain substring.
+    '/blog/' matches every blog URL; '/product/*/reviews' matches review pages of any product."""
+    pattern = pattern.strip()
+    if not pattern:
+        return False
+    target = urlparse(url)
+    path = target.path + (f"?{target.query}" if target.query else "")
+    if "*" in pattern:
+        return fnmatch.fnmatchcase(path.lower(), pattern.lower() if pattern.startswith(("/", "*")) else "*" + pattern.lower())
+    return pattern.lower() in path.lower()
+
+
 class Crawler:
-    def __init__(self, max_pages: int | None = None, delay: float | None = None, check_links: bool = True):
+    def __init__(self, max_pages: int | None = None, delay: float | None = None, check_links: bool = True,
+                 include: list[str] | None = None, exclude: list[str] | None = None, sitemap_url: str = "",
+                 on_page=None, on_stage=None):
         self.max_pages = max_pages or settings.crawl_max_pages
         self.delay = settings.crawl_delay_seconds if delay is None else delay
         self.check_links = check_links
+        self.include = [x for x in (include or []) if x.strip()]
+        self.exclude = [x for x in (exclude or []) if x.strip()]
+        self.sitemap_url = (sitemap_url or "").strip()
+        self.on_page = on_page  # called after every crawled page: on_page(pages, queued)
+        self.on_stage = on_stage  # called when the crawl moves to a new stage: on_stage(text)
         self.client = httpx.Client(
             timeout=settings.crawl_timeout_seconds,
             follow_redirects=True,
@@ -401,7 +423,7 @@ class Crawler:
 
     def _sitemap_urls(self, base: str, robots_txt: str) -> tuple[bool, list[str]]:
         """Read sitemap.xml (and sitemaps listed in robots.txt), following one level of sitemap indexes."""
-        candidates = [urljoin(base, "/sitemap.xml")]
+        candidates = ([self.sitemap_url] if self.sitemap_url else []) + [urljoin(base, "/sitemap.xml")]
         candidates += [ln.split(":", 1)[1].strip() for ln in robots_txt.splitlines()
                        if ln.lower().startswith("sitemap:")]
         found, urls, seen = False, [], set()
@@ -519,20 +541,25 @@ class Crawler:
         parsed = urlparse(start_url)
         host = parsed.netloc.lower().removeprefix("www.")
         base = f"{parsed.scheme}://{parsed.netloc}"
+        self._stage("Reading robots.txt and the sitemap")
         robots, robots_text, robots_found = self._load_robots_text(base)
         sitemap_found, sitemap_urls = self._sitemap_urls(base, robots_text)
+        self._stage("Crawling pages")
 
         queue: list[tuple[str, int | None]] = [(start_url, 0)]
         seen = {start_url}
         # Sitemap URLs are queued after linked pages, so link-discovered pages keep their click depth.
         sitemap_queue = [u for u in sitemap_urls if _same_site(u, host) and u not in seen]
-        pages, blocked, crawled = [], [], set()
+        pages, blocked, crawled, skipped = [], [], set(), []
         ua = settings.crawler_user_agent
         while (queue or sitemap_queue) and len(pages) < self.max_pages:
             url, depth = queue.pop(0) if queue else (sitemap_queue.pop(0), None)
-            if url in crawled or url in blocked:
+            if url in crawled or url in blocked or url in skipped:
                 continue
             seen.add(url)
+            if url != start_url and not self._wanted(url):
+                skipped.append(url)
+                continue
             if not robots.can_fetch(ua, url):
                 blocked.append(url)
                 continue
@@ -544,9 +571,13 @@ class Crawler:
                 if link not in seen and not urlparse(link).path.lower().endswith(SKIP_EXTENSIONS):
                     seen.add(link)
                     queue.append((link, None if depth is None else depth + 1))
+            if self.on_page:
+                self.on_page(pages, len(queue) + len(sitemap_queue))
             if self.delay:
                 time.sleep(self.delay)
-        complete = not queue and not [u for u in sitemap_queue if u not in crawled]
+        complete = not queue and not [u for u in sitemap_queue if u not in crawled and u not in skipped]
+        if self.check_links:
+            self._stage("Checking links, images and site settings")
 
         link_status: dict[str, int | None] = {p.url: p.status_code for p in pages}
         external_status: dict = {}
@@ -568,4 +599,14 @@ class Crawler:
         site = self.site_checks(start_url, pages[0] if pages else None) if self.check_links else {}
         return CrawlResult(start_url, pages, robots_found, sitemap_found, blocked, link_status,
                            robots_txt=robots_text, sitemap_urls=sitemap_urls, crawl_complete=complete,
-                           external_status=external_status, image_status=image_status, site=site)
+                           external_status=external_status, image_status=image_status, site=site,
+                           skipped_by_pattern=skipped)
+
+    def _wanted(self, url: str) -> bool:
+        if any(url_matches(url, p) for p in self.exclude):
+            return False
+        return not self.include or any(url_matches(url, p) for p in self.include)
+
+    def _stage(self, text: str) -> None:
+        if self.on_stage:
+            self.on_stage(text)

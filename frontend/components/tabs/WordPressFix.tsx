@@ -7,7 +7,7 @@ import { fmtDate, RunWorkflow, useData } from "./common";
 import { ApprovalsTab } from "./ControlTabs";
 
 type Status = { connected: boolean; status?: string; base_url?: string; username?: string; created_at?: string;
-  info?: { name: string; seo_plugin: string; user: string; roles: string[] } };
+  info?: { name: string; seo_plugin: string; user: string; roles: string[]; helper_plugin?: boolean } };
 type Fixes = { proposed: number; by_kind: Record<string, number>; pages_not_found_in_wordpress: number; seo_plugin: string;
   skipped_links: { url: string; target: string; why: string }[] };
 
@@ -43,7 +43,9 @@ export default function WordPressFix({ project }: { project: Project }) {
           {s?.connected ? (
             <div className="space-y-2 text-sm">
               <p>Connected to <b>{s.info?.name || s.base_url}</b> ({s.base_url}) as <b>{s.username}</b> · {s.info?.roles?.join(", ")} · since {fmtDate(s.created_at)}</p>
-              <p>SEO plugin: {s.info?.seo_plugin ? <b>{s.info.seo_plugin === "yoast" ? "Yoast SEO" : "Rank Math"}</b> : "none detected"}</p>
+              <p>SEO plugin: {s.info?.seo_plugin ? <b>{s.info.seo_plugin === "yoast" ? "Yoast SEO" : "Rank Math"}</b> : "none detected"}
+                {" · "}One-Stop SEO Helper: {s.info?.helper_plugin ? <b className="text-green-700">installed</b> : <>not installed <span className="text-xs text-slate-500">(optional; needed to save meta descriptions)</span></>}</p>
+              {!s.info?.helper_plugin && <HelperPlugin />}
               <p className="text-xs text-slate-500">The application password is stored encrypted and is never shown again. You can revoke it any time in WordPress (Users → Profile → Application Passwords).</p>
               <Button variant="secondary" onClick={disconnect}>Disconnect</Button>
             </div>
@@ -55,6 +57,16 @@ export default function WordPressFix({ project }: { project: Project }) {
               <Field label="Application password"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
               <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.length < 8}>{busy ? "Testing…" : "Test and connect"}</Button>
               <ErrorText error={error || st.error} />
+              <details className="text-xs text-slate-600">
+                <summary className="cursor-pointer font-medium text-slate-700">Connection problems?</summary>
+                <ul className="mt-1 list-disc space-y-1 pl-5">
+                  <li><b>&quot;did not receive the login&quot;</b>: the web server removes the Authorization header. Add <code className="rounded bg-slate-100 px-1">SetEnvIf Authorization &quot;(.*)&quot; HTTP_AUTHORIZATION=$1</code> to the site&apos;s <code>.htaccess</code> (above the WordPress block), or ask the host to pass it to PHP.</li>
+                  <li><b>&quot;refused&quot;</b>: the username or application password is wrong. Create a new application password and paste it again.</li>
+                  <li><b>&quot;Not found&quot;</b>: the REST API is off. In WordPress set Settings → Permalinks to anything except &quot;Plain&quot;, or allow /wp-json in your security plugin.</li>
+                  <li>The site must use <b>https://</b>: application passwords are never sent over plain http.</li>
+                </ul>
+                <HelperPlugin />
+              </details>
             </div>
           )}
         </Card>
@@ -76,6 +88,27 @@ export default function WordPressFix({ project }: { project: Project }) {
       </div>
       <h3 className="text-lg font-semibold">3. Review, approve and roll back</h3>
       <ApprovalsTab key={n} project={project} actions={["wordpress_update"]} />
+    </div>
+  );
+}
+
+/** Optional companion plugin: makes SEO meta writable through the REST API (only for users who may edit the page). */
+function HelperPlugin() {
+  const [err, setErr] = useState("");
+  async function get() {
+    setErr("");
+    try {
+      const b = await api.blob("/api/integrations/wordpress/helper-plugin.zip");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "onestop-seo-helper.zip"; a.click();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Download failed"); }
+  }
+  return (
+    <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
+      <b className="text-slate-800">Optional: One-Stop SEO Helper plugin.</b> Yoast SEO and Rank Math don&apos;t let other tools save meta descriptions,
+      so those fixes otherwise stay manual. The plugin (one small, readable PHP file) allows it only for users who may edit that page, and adds a
+      status check for the login header. It sends no data anywhere. Install: Plugins → Add New → Upload Plugin.
+      <div className="mt-1"><button onClick={get} className="font-medium text-blue-700 hover:underline">Download onestop-seo-helper.zip</button></div>
+      <ErrorText error={err} />
     </div>
   );
 }

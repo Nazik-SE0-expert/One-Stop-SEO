@@ -8,6 +8,8 @@ import pytest
 
 from app.services import wordpress as wp
 
+from .conftest import register
+
 PAGE_HTML = ('<!-- wp:paragraph --><p>We run a private desert safari every evening from Dubai.</p><!-- /wp:paragraph -->'
              '<h2>Private desert safari</h2><figure><img src="https://shop.example.com/wp-content/uploads/red-dunes-sunset-1024x683.jpg" '
              'class="wp-image-7"/></figure><p>Read about <a href="https://shop.example.com/other/">other trips</a>.</p>')
@@ -21,10 +23,13 @@ class FakeWP:
                            "title": {"raw": "Evening Safari"}, "content": {"raw": PAGE_HTML}, "meta": {}}}
         self.auth = "Basic " + base64.b64encode(b"editor:abcdabcdabcdabcd").decode()
         self.writes = 0
+        self.strip_auth = False  # like Apache/CGI hosts that drop the Authorization header
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
-        if req.headers.get("authorization") != self.auth:
+        if self.strip_auth or "authorization" not in req.headers:  # the login never reached WordPress
             return httpx.Response(401, json={"code": "rest_not_logged_in"})
+        if req.headers.get("authorization") != self.auth:
+            return httpx.Response(401, json={"code": "incorrect_password"})
         path = req.url.path.removeprefix("/wp-json")
         if path in ("", "/"):
             return httpx.Response(200, json={"name": "Shop", "url": "https://shop.example.com", "namespaces": ["wp/v2", "yoast/v1"]})
@@ -153,3 +158,28 @@ def test_crawler_blocks_private_addresses(monkeypatch):
         c.client.get("http://127.0.0.1:9/")
     c.close()
     assert netguard.is_public_host("93.184.216.34") and not netguard.is_public_host("10.1.2.3")
+
+
+def test_stripped_authorization_header_is_diagnosed():
+    fake = FakeWP()
+    fake.strip_auth = True
+    c = wp.WPClient("https://shop.example.com", "editor", "abcd abcd abcd abcd", transport=httpx.MockTransport(fake))
+    try:
+        c.site_info()
+        raise AssertionError("should fail")
+    except wp.WPError as e:
+        assert "Authorization header" in str(e) and ".htaccess" in str(e)
+    finally:
+        c.close()
+
+
+def test_helper_plugin_zip(client):
+    import io
+    import zipfile
+    h = register(client, "wp-plugin@example.com")
+    r = client.get("/api/integrations/wordpress/helper-plugin.zip", headers=h)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    php = z.read("onestop-seo-helper/onestop-seo-helper.php").decode()
+    assert "Plugin Name:" in php and "register_post_meta" in php and "_yoast_wpseo_metadesc" in php
+    assert "current_user_can( 'edit_post'" in php  # only users who may edit the page can change its SEO fields

@@ -329,11 +329,26 @@ def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = De
         project_id=project_id, kind="wordpress", created_by=user.id)
     integ.base_url, integ.username, integ.status = base, body.username.strip(), "connected"
     integ.secret_enc = encrypt_secret(body.app_password.replace(" ", ""))
-    integ.info = {k: info[k] for k in ("name", "seo_plugin", "user", "roles")}
+    integ.info = {k: info.get(k) for k in ("name", "seo_plugin", "user", "roles", "helper_plugin")}
     db.add(integ)
     db.commit()
     log_action(db, "wordpress_connected", f"{base} as {integ.username}", user.id, project_id)
     return _wp_out(integ)
+
+
+@router.get("/integrations/wordpress/helper-plugin.zip")
+def wordpress_helper_plugin(user: User = Depends(get_current_user)):
+    """The optional One-Stop SEO Helper plugin (source in app/static): lets approved SEO title/description changes be
+    saved through the REST API and shows whether the login header reaches WordPress."""
+    import io
+    import zipfile
+    from pathlib import Path
+    src = Path(__file__).resolve().parents[1] / "static" / "onestop-seo-helper.php"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("onestop-seo-helper/onestop-seo-helper.php", src.read_text(encoding="utf-8"))
+    return Response(buf.getvalue(), media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="onestop-seo-helper.zip"'})
 
 
 @router.delete("/projects/{project_id}/integrations/wordpress")

@@ -14,6 +14,21 @@ from ..services.heuristics import classify_intent, cluster_keywords, tokens
 from .base import Agent, AgentContext, AgentSkipped
 
 
+def live_graph(pages, max_nodes: int = 400, max_edges: int = 1500) -> dict:
+    """Compact graph of the pages crawled so far: nodes [path, status, depth] and edges [from, to] by index."""
+    idx = {p.url: n for n, p in enumerate(pages[:max_nodes])}
+    nodes = [[urlparse(p.url).path or "/", p.status_code, p.depth] for p in pages[:max_nodes]]
+    edges = []
+    for p in pages[:max_nodes]:
+        for link in p.internal_links:
+            j = idx.get(link)
+            if j is not None and j != idx[p.url]:
+                edges.append([idx[p.url], j])
+                if len(edges) >= max_edges:
+                    return {"nodes": nodes, "edges": edges, "truncated": True}
+    return {"nodes": nodes, "edges": edges, "truncated": len(pages) > max_nodes}
+
+
 class WebsiteAuditAgent(Agent):
     name = "Website Audit Agent"
     description = (f"Crawls the website and runs {len(ISSUE_TYPES)} technical, content, link, image, speed, security, "
@@ -23,7 +38,19 @@ class WebsiteAuditAgent(Agent):
         url = ctx.inputs.get("url") or ctx.project.website_url
         if not url:
             raise AgentSkipped("No website URL on this project, so there is nothing to crawl.")
-        crawler = Crawler(max_pages=int(ctx.inputs.get("max_pages") or 0) or None)
+        i = ctx.inputs or {}
+        max_pages = int(i.get("max_pages") or 0) or None
+        stage = {"text": "Starting"}
+
+        def on_stage(text):
+            stage["text"] = text
+            ctx.progress(text, 0, 0)
+
+        def on_page(pages, queued):  # live crawl: real pages and links so far (drawn as a site graph)
+            ctx.progress(stage["text"], len(pages), crawler.max_pages, queued=queued, graph=live_graph(pages))
+
+        crawler = Crawler(max_pages=max_pages, include=i.get("include") or [], exclude=i.get("exclude") or [],
+                          sitemap_url=i.get("sitemap_url") or "", on_page=on_page, on_stage=on_stage)
         llms_txt = None
         try:
             result = crawler.crawl(url)
@@ -42,6 +69,7 @@ class WebsiteAuditAgent(Agent):
         for p in result.pages:
             db.add(CrawledPage(project_id=pid, task_id=ctx.step_task.id, url=p.url,
                                status_code=p.status_code, data=p.to_dict()))
+        ctx.progress("Running the checks", len(result.pages), len(result.pages))
         issues = run_audit(result)
         html_ok = [p for p in result.pages if p.status_code == 200 and not p.error and "html" in p.content_type
                    and not p.redirected]
@@ -60,6 +88,9 @@ class WebsiteAuditAgent(Agent):
             "start_url": result.start_url, "pages_crawled": len(result.pages),
             "pages_ok": len(ok_pages), "crawl_complete": result.crawl_complete,
             "blocked_by_robots": len(result.blocked_by_robots), "robots_txt_found": result.robots_txt_found,
+            "skipped_by_pattern": len(result.skipped_by_pattern),
+            "patterns": {"include": i.get("include") or [], "exclude": i.get("exclude") or [],
+                         "sitemap_url": i.get("sitemap_url") or ""},
             "sitemap_found": result.sitemap_found, "sitemap_urls": len(result.sitemap_urls),
             "checks_run": len(ISSUE_TYPES), "issues_total": len(issues),
             "issues_by_severity": dict(by_sev), "issues_by_type": dict(by_type),

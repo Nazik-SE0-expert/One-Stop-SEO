@@ -10,7 +10,7 @@ A module is marked **verified** only after it was run with a real input in the b
 | R1 Foundations | **done** | Browser: a brand-new user opens Keyword Research, Content Writer, Website Audit and Design with no project form. The Library shows 62 real past runs; the Open view shows a run's saved document; no page errors. 4 new backend tests. |
 | R2 Content Writer | **done** | Browser, real draft ("group desert safari dubai", 5 readable top pages): live score 73 vs competitor average 45; excluding a competitor recalculates terms and target, re-including restores them; cutting the text drops the score to 33. Outline review shows the real 9-section outline. No page errors, desktop and mobile. 134 backend tests (5 new). |
 | R3 Keyword Research | **done** (Search Console moves to R7) | Browser, owner's real results (347 keywords): saved a keyword, mapped it to one of the 39 crawled site pages, reloaded (list and mapping came back from the server), opened "Write content" (Content Writer prefilled). Test keywords removed afterwards. 136 backend tests (2 new). |
-| R4 Website Audit + WordPress | to do | |
+| R4 Website Audit + WordPress | **done** (live WordPress site not available to test) | Browser, as a brand-new user with no project: typed desertelitesafaris.com, started the audit, watched real progress (robots/sitemap → 2…19 of 20 pages → link checks) with the graph growing, then results: 20 pages, 287 links, 59 issues, 6 quick wins, Options A/B. 140 backend tests (6 new). |
 | R5 Design Suggester | to do | |
 | R6 AI Visibility | to do | |
 | R7 Local SEO + GBP | to do | |
@@ -86,3 +86,27 @@ A module is marked **verified** only after it was run with a real input in the b
   - The list view now shows the free difficulty estimate as "29*" with its evidence, instead of n/a. It is labelled as an estimate, not a vendor KD.
 - **Already there before R3:** filters (intent, long-tail, low competition, local, questions, volume, KD, cluster), clusters, topical map, content gaps and striking distance (with a domain), CSV everywhere.
 - **Not done:** Search Console data. It needs the same Google OAuth client as the Business Profile, so it is built with R7.
+
+## R4 details (2026-12-15)
+- **Any site, no project form:**
+  - The audit card takes the website, max pages, "only crawl URLs containing", "skip URLs containing" (`*` wildcards), an extra sitemap URL, and an optional PageSpeed run.
+  - Before this, a user without a project URL could not audit at all.
+- **Live crawl:**
+  - The crawler reports every fetched page. The card shows the real stage, pages crawled of the limit, links waiting, and a site graph growing from the actual pages and links (`/audit/live`, polled every 1.5 s).
+  - No estimated progress.
+- **Site structure graph** (`/audit/graph`): every crawled page and the internal links between them.
+  - Green = 200, amber = redirect, red = error, red ring = orphan (no crawled page links to it).
+  - Hover shows the path, status, click depth, links in and issues.
+  - Canvas force layout, no library. With reduced motion it is laid out once.
+- **Quick wins** (`/audit/quick-wins`):
+  - Low-effort fixes (a CMS edit or setting) ranked by severity × √pages.
+  - Labelled rule-based, not a ranking forecast.
+  - Optional or business-choice items (llms.txt, AI-training bots) are never pushed as wins.
+- **Option A, fix it yourself:** a priority-ordered fix checklist PDF (tick box per page), checklist CSV with a Done column, and a full audit report PDF (summary, quick wins, every issue with why/how to fix and the URLs).
+- **Option B, WordPress with approval:** links to the existing propose → approve → verify → rollback flow.
+  - **New: login diagnosis.** When the server strips the Authorization header, WordPress answers `rest_not_logged_in`. The app now says so and gives the .htaccess line, instead of "wrong password".
+  - **New: troubleshooting list** on the connect card.
+  - **New: optional One-Stop SEO Helper plugin** (one readable PHP file, `backend/app/static`). It lets approved meta descriptions be saved for Yoast/Rank Math, only by users who may edit that page, and adds a status route. The connection shows whether it is installed.
+- **Bug fixed:** two sibling components used the same React key (both counters started at 0), which left stale copies of the results on screen.
+- **Real finding on the demo site:** 18 pages link to `?page_id=27`, which returns 404, so one deleted page is linked from the menu or footer.
+- **Not verified live:** WordPress connect, apply and rollback ran against a fake WordPress in tests only. No real WordPress site with an application password was available.

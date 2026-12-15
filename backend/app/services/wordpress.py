@@ -79,6 +79,17 @@ class WPClient:
         if r.status_code in (301, 302, 307, 308):
             raise WPError("The REST API redirected. Use the exact site address (with or without www) shown in WordPress.")
         if r.status_code == 401:
+            code = ""
+            try:
+                code = (r.json() or {}).get("code", "")
+            except ValueError:
+                pass
+            if code == "rest_not_logged_in":  # credentials were sent but never reached WordPress
+                raise WPError(
+                    "WordPress did not receive the login: your web server is removing the Authorization header "
+                    "(common on Apache/CGI hosting). Add this line to the site's .htaccess, above the WordPress block: "
+                    "SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=$1  - or ask your host to pass the Authorization "
+                    "header to PHP. Then connect again.")
             raise WPError("WordPress refused the username or application password.")
         if r.status_code == 403:
             raise WPError("This WordPress user is not allowed to do that (needs the Editor or Administrator role).")
@@ -98,6 +109,7 @@ class WPClient:
         me = self._req("GET", "/wp/v2/users/me", params={"context": "edit"})
         caps = me.get("capabilities") or {}
         return {"name": root.get("name", ""), "url": root.get("url", ""), "seo_plugin": seo,
+                "helper_plugin": "onestop-seo/v1" in ns,
                 "user": me.get("name", ""), "roles": me.get("roles", []),
                 "can_edit": bool(caps.get("edit_others_posts") or caps.get("edit_pages") or caps.get("edit_posts"))}
 
