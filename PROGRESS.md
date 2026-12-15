@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (111 passing after M7).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (116 passing after M8).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -54,7 +54,13 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
   - Meta writes that WordPress ignores are reported as manual_required, never as applied.
   - Tested end to end against an in-memory fake WordPress (connect → propose → approve → verify → rollback → refused rollback after a human edit).
   - Live read-only check: the demo site is WordPress, and URL→page mapping works (sharjah-safari → page 386). Live writes were not tested (no credentials; needs the owner's application password and OK).
-- [ ] M8 Design Suggester
+- [x] **Security (2026-12-15):** SSRF guard (`services/netguard.py`) on every crawler request and redirect. Private, loopback and metadata addresses are blocked unless `ALLOW_PRIVATE_CRAWL=true`.
+- [x] **M8 Design Suggester (2026-12-15):** `services/design.py`, `agents/design_suggest.py`, page `/design`.
+  - Reference style is measured from its HTML and up to 3 CSS files: brand/neutral colours, fonts (icon fonts excluded), nav, sections, CTA texts. robots.txt is respected.
+  - The AI returns only structured choices; HTML + Tailwind is rendered from a fixed template with all text escaped (an XSS test covers this). The preview is a sandboxed iframe.
+  - Originality: the reference's body text is never sent, and a primary colour within distance 40 of the reference's top-3 brand colours gets its hue shifted.
+  - Style guide with WCAG contrast computed (text, white on primary and on secondary are auto-darkened to 4.5:1), type scale, spacing and components. Download as HTML.
+  - Verified live: 3 concepts in 15 s for desertelitesafaris.com; Barlow fonts and #bc4a12 detected; hue shifts applied.
 - [ ] M9 Leads + CRM
 - [ ] M10 Reports + extras
 - [ ] M11 Deployment (Docker Compose, CI)
