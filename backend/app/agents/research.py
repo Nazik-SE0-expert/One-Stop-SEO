@@ -1,13 +1,13 @@
 """Technical SEO, Keyword Research and Competitor Analysis agents."""
 from collections import Counter
 from datetime import datetime, timezone
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import httpx
 from sqlalchemy import delete, select
 
 from ..models import AuditIssue, Competitor, CrawledPage, Keyword
-from ..services import llm, pagespeed, seo_provider
+from ..services import llm, pagespeed, seo_provider, site_analysis
 from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, audit_score, category_of, run_audit
 from ..services.crawler import Crawler, normalize_url
 from ..services.heuristics import classify_intent, cluster_keywords, tokens
@@ -24,8 +24,14 @@ class WebsiteAuditAgent(Agent):
         if not url:
             raise AgentSkipped("No website URL on this project, so there is nothing to crawl.")
         crawler = Crawler(max_pages=int(ctx.inputs.get("max_pages") or 0) or None)
+        llms_txt = None
         try:
             result = crawler.crawl(url)
+            try:
+                r = crawler.client.get(urljoin(result.start_url, "/llms.txt"))
+                llms_txt = r.status_code == 200 and "html" not in r.headers.get("content-type", "")
+            except httpx.HTTPError:
+                llms_txt = None  # unknown, so no issue is raised
         finally:
             crawler.close()
 
@@ -37,6 +43,10 @@ class WebsiteAuditAgent(Agent):
             db.add(CrawledPage(project_id=pid, task_id=ctx.step_task.id, url=p.url,
                                status_code=p.status_code, data=p.to_dict()))
         issues = run_audit(result)
+        html_ok = [p for p in result.pages if p.status_code == 200 and not p.error and "html" in p.content_type
+                   and not p.redirected]
+        extra, insights = site_analysis.analyse(html_ok[:800], result.robots_txt, result.start_url, llms_txt)
+        issues += extra
         for i in issues:
             db.add(AuditIssue(project_id=pid, task_id=ctx.step_task.id, **i))
         db.commit()
@@ -63,6 +73,9 @@ class WebsiteAuditAgent(Agent):
             "crawled_at": datetime.now(timezone.utc).isoformat(),
         }
         ctx.save_result("audit_summary", "measured", summary, source="One-Stop SEO crawler")
+        ctx.save_result("site_analysis", "measured", insights, source="One-Stop SEO crawler (site analysis)")
+        summary["cannibalization_groups"] = len(insights["cannibalization"])
+        summary["link_suggestions"] = len(insights["link_suggestions"])
 
         # Optional: Google PageSpeed Insights (Core Web Vitals) for the start page, only when asked.
         if ctx.inputs.get("pagespeed"):

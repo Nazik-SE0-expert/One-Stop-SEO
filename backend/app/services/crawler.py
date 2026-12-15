@@ -86,10 +86,13 @@ class PageData:
     lists_tables: int = 0
     has_icon_link: bool = False
     text_sample: str = ""
+    text: str = ""  # full visible text (up to 40k chars) for site analysis; not stored in the database
     error: str = ""
 
     def to_dict(self) -> dict:
-        return self.__dict__.copy()
+        d = self.__dict__.copy()
+        d.pop("text", None)
+        return d
 
 
 @dataclass
@@ -286,6 +289,13 @@ def parse_html(url: str, html: str, host: str) -> dict:
     out["word_count"] = len(text.split())
     out["content_hash"] = hashlib.sha1(" ".join(text.lower().split()).encode()).hexdigest() if text else ""
     out["text_sample"] = text[:1500]
+    # Main content only, one text block per line, for site analysis: menus, header, footer, sidebars and forms
+    # repeat on every page and would make all pages look alike (site_analysis also drops site-wide blocks).
+    for tag in soup(["nav", "header", "footer", "aside", "form"]):
+        tag.decompose()
+    for tag in soup.select('[role="navigation"], [role="banner"], [role="contentinfo"]'):
+        tag.decompose()
+    out["text"] = soup.get_text("\n", strip=True)[:40000]
     return out
 
 

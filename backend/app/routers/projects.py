@@ -14,6 +14,7 @@ from ..models import (AgentResult, Approval, AuditIssue, AuditLog, BacklinkProsp
                       CrawledPage, GeneratedPage, Keyword, MonitorSchedule, Project, Task, User)
 from ..schemas import (ApprovalOut, ContactIn, ContentDraftIn, ContactOut, DecisionIn, OrchestrateIn, PageUpdateIn, ProjectIn,
                        ProjectOut, ScheduleIn, TaskOut, WorkflowIn)
+from ..services.issue_guide import guide
 from ..security import current_org_id, get_current_user, get_owned_project, log_action, resolve_org
 from ..services import content_checks, execution, llm, rank_grid, research_sources
 from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, category_of
@@ -273,7 +274,8 @@ def get_audit(project_id: int, user: User = Depends(get_current_user), db: Sessi
     pages = db.scalars(select(CrawledPage).where(CrawledPage.project_id == project_id)).all()
     return {
         "categories": CATEGORIES,
-        "checks": {k: {"severity": s, "category": c, "description": d} for k, (s, c, d) in ISSUE_TYPES.items()},
+        "checks": {k: {"severity": s, "category": c, "description": d, **guide(k)} for k, (s, c, d) in ISSUE_TYPES.items()},
+        "analysis": _latest_output(db, project_id, "site_analysis")[0],
         "issues": [{"id": i.id, "url": i.url, "issue_type": i.issue_type, "severity": i.severity,
                     "category": category_of(i.issue_type), "detail": i.detail, "status": i.status} for i in issues],
         "pages": [{"url": p.url, "status_code": p.status_code, "title": p.data.get("title"),
@@ -281,6 +283,23 @@ def get_audit(project_id: int, user: User = Depends(get_current_user), db: Sessi
                    "word_count": p.data.get("word_count"), "response_ms": p.data.get("response_ms"),
                    "crawled_at": p.crawled_at} for p in pages],
     }
+
+
+@router.get("/projects/{project_id}/audit/export.csv")
+def export_audit_csv(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Every issue with its affected URL, severity, why it matters and how to fix it."""
+    get_owned_project(project_id, user, db)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["url", "issue", "severity", "category", "detail", "why_it_matters", "how_to_fix", "status"])
+    for i in db.scalars(select(AuditIssue).where(AuditIssue.project_id == project_id)
+                        .order_by(AuditIssue.severity, AuditIssue.issue_type, AuditIssue.url)).all():
+        g = guide(i.issue_type)
+        desc = ISSUE_TYPES.get(i.issue_type, ("", "", i.issue_type))[2]
+        w.writerow([i.url, desc, i.severity, CATEGORIES.get(category_of(i.issue_type), ""), i.detail,
+                    g["why"], g["fix"], i.status])
+    return Response(buf.getvalue(), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="audit-project-{project_id}.csv"'})
 
 
 @router.get("/projects/{project_id}/keywords")

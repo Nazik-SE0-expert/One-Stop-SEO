@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AgentResult, Project } from "@/lib/api";
+import { AgentResult, Project, api } from "@/lib/api";
 import { Card, DataLabel, Empty, Field, inputCls, Pill } from "../ui";
 import { fmtDate, lines, RunWorkflow, Unavailable, useData } from "./common";
 import { PageSpeedCard } from "./AgentTabs";
@@ -9,9 +9,20 @@ import KeywordExplorer from "../insights/KeywordExplorer";
 
 type AuditData = {
   categories: Record<string, string>;
-  checks: Record<string, { severity: string; category: string; description: string }>;
+  checks: Record<string, { severity: string; category: string; description: string; why: string; fix: string }>;
+  analysis: SiteAnalysis | null;
   issues: { id: number; url: string; issue_type: string; severity: string; category: string; detail: string }[];
   pages: { url: string; status_code: number | null; title: string | null; word_count: number; response_ms: number }[];
+};
+type SiteAnalysis = {
+  pages_analysed: number; method: string; llms_txt: boolean | null;
+  cannibalization: { urls: string[]; topic: string; intent: string; recommendation: string; data_note: string;
+    titles: Record<string, string | null>; evidence: { a: string; b: string; title_h1_overlap: number; body_similarity: number }[] }[];
+  near_duplicates: { a: string; b: string; similarity: number }[];
+  keyword_stuffing: { url: string; phrase: string; count: number; share: number; words: number; note: string }[];
+  link_suggestions: { source: string; target: string; anchor: string; reason: string; priority: string; similarity: number }[];
+  weak_pages: { url: string; inbound_links: number }[];
+  ai_crawlers: { bot: string; kind: string; purpose: string; allowed: boolean; evidence: string }[];
 };
 type AuditSummary = {
   pages_crawled: number; issues_total: number; health_score: number | null; health_score_note: string;
@@ -74,13 +85,18 @@ export function AuditTab({ project }: { project: Project }) {
           })}
         </div>
       )}
+      {audit.data?.analysis && <SiteAnalysisCard a={audit.data.analysis} />}
       <PageSpeedCard key={psiKey} projectId={project.id} />
       {audit.data && all.length > 0 && (
-        <Card title={`Issues (${issues.length})`} actions={
+        <Card title={`Issues (${issues.length})`} actions={<>
           <select className={inputCls} value={sev} onChange={(e) => setSev(e.target.value)}>
-            <option value="all">All severities</option><option value="high">High</option>
-            <option value="medium">Medium</option><option value="low">Low</option>
-          </select>}>
+            <option value="all">All severities</option><option value="high">High (critical)</option>
+            <option value="medium">Medium (warning)</option><option value="low">Low (notice)</option>
+          </select>
+          <button className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-50" onClick={async () => {
+            const b = await api.blob(`/api/projects/${project.id}/audit/export.csv`);
+            const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `audit-${project.id}.csv`; a.click();
+          }}>Download CSV</button></>}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Severity</th><th>Issue</th><th>URL</th><th>Detail</th></tr></thead>
@@ -91,7 +107,11 @@ export function AuditTab({ project }: { project: Project }) {
                     <div className="whitespace-nowrap">{i.issue_type.replace(/_/g, " ")}</div>
                     <div className="text-[11px] text-slate-400">{cats[i.category]}</div></td>
                   <td className="max-w-xs truncate pr-3"><a className="text-blue-700" href={i.url} target="_blank" rel="noreferrer">{i.url}</a></td>
-                  <td className="text-slate-600">{i.detail}</td>
+                  <td className="text-slate-600">{i.detail}
+                    {audit.data?.checks[i.issue_type]?.why && (
+                      <details className="mt-0.5 text-xs"><summary className="cursor-pointer text-blue-700">Why it matters · how to fix</summary>
+                        <p className="mt-1"><b>Why:</b> {audit.data.checks[i.issue_type].why}</p>
+                        <p><b>Fix:</b> {audit.data.checks[i.issue_type].fix}</p></details>)}</td>
                 </tr>))}</tbody>
             </table>
           </div>
@@ -103,6 +123,60 @@ export function AuditTab({ project }: { project: Project }) {
         </Card>
       )}
     </div>
+  );
+}
+
+const short = (u: string) => { try { const x = new URL(u); return x.pathname + x.search || "/"; } catch { return u; } };
+
+function SiteAnalysisCard({ a }: { a: SiteAnalysis }) {
+  const [tab, setTab] = useState<"cannibal" | "links" | "ai" | "content">("cannibal");
+  const tabs: [typeof tab, string][] = [["cannibal", `Cannibalisation (${a.cannibalization.length})`],
+    ["links", `Internal link suggestions (${a.link_suggestions.length})`], ["content", `Duplicates & stuffing (${a.near_duplicates.length + a.keyword_stuffing.length})`],
+    ["ai", "AI crawler access"]];
+  return (
+    <Card title={<>Site analysis <DataLabel label="measured" /></>}>
+      <div className="mb-3 flex flex-wrap gap-2">{tabs.map(([k, l]) => (
+        <button key={k} onClick={() => setTab(k)} className={`rounded-full border px-3 py-1 text-xs ${tab === k ? "border-blue-700 bg-blue-50 text-blue-800" : "border-slate-200 bg-white"}`}>{l}</button>))}</div>
+      {tab === "cannibal" && (a.cannibalization.length ? (
+        <div className="space-y-3">{a.cannibalization.map((g, n) => (
+          <div key={n} className="rounded-md border border-slate-200 p-3 text-sm">
+            <div className="font-semibold">Topic “{g.topic}” · {g.intent} intent · {g.urls.length} pages</div>
+            <ul className="mt-1 list-disc pl-5">{g.urls.map((u) => <li key={u}><a className="text-blue-700" href={u} target="_blank" rel="noreferrer">{short(u)}</a> <span className="text-slate-500">“{g.titles[u]}”</span></li>)}</ul>
+            <div className="mt-1 text-xs text-slate-600">Evidence: {g.evidence.map((e) => `${short(e.a)} ↔ ${short(e.b)}: title/H1 overlap ${Math.round(e.title_h1_overlap * 100)}%, text similarity ${Math.round(e.body_similarity * 100)}%`).join("; ")}</div>
+            <div className="mt-1"><b>Recommendation:</b> {g.recommendation}.</div>
+            <div className="text-xs text-slate-500">{g.data_note}</div>
+          </div>))}</div>
+      ) : <Empty>No pages compete for the same topic and intent. Pages are only flagged when the title/H1, the body text and the intent all match.</Empty>)}
+      {tab === "links" && (a.link_suggestions.length ? (
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Priority</th><th>Add a link on</th><th>Pointing to</th><th>Anchor text</th><th>Why</th></tr></thead>
+          <tbody>{a.link_suggestions.map((l, n) => (
+            <tr key={n} className="border-b border-slate-100 align-top">
+              <td className="py-1.5"><Pill value={l.priority} /></td>
+              <td className="pr-3"><a className="text-blue-700" href={l.source} target="_blank" rel="noreferrer">{short(l.source)}</a></td>
+              <td className="pr-3"><a className="text-blue-700" href={l.target} target="_blank" rel="noreferrer">{short(l.target)}</a></td>
+              <td className="pr-3 font-medium">{l.anchor}</td><td className="text-xs text-slate-600">{l.reason}</td></tr>))}</tbody>
+        </table>
+        {a.weak_pages.length > 0 && <p className="mt-2 text-xs text-slate-500">{a.weak_pages.length} page(s) have 0–1 inbound internal links: {a.weak_pages.slice(0, 8).map((w) => short(w.url)).join(", ")}{a.weak_pages.length > 8 ? "…" : ""}</p>}
+        </div>
+      ) : <Empty>No missing links between related pages were found.</Empty>)}
+      {tab === "content" && (
+        <div className="space-y-3 text-sm">
+          {a.near_duplicates.length ? <div><div className="font-semibold">Near-duplicate pages</div><ul className="list-disc pl-5">{a.near_duplicates.map((d, n) => <li key={n}>{short(d.a)} ↔ {short(d.b)}: {Math.round(d.similarity * 100)}% the same text</li>)}</ul></div>
+            : <p className="text-slate-600">No near-duplicate pages.</p>}
+          {a.keyword_stuffing.length ? <div><div className="font-semibold">Possible keyword stuffing</div><ul className="list-disc pl-5">{a.keyword_stuffing.map((k) => <li key={k.url}>{short(k.url)}: “{k.phrase}” {k.count}× in {k.words} words ({k.share}%), {k.note}</li>)}</ul></div>
+            : <p className="text-slate-600">No unnatural keyword repetition found.</p>}
+        </div>)}
+      {tab === "ai" && (
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Crawler</th><th>Used for</th><th>Type</th><th>Access</th></tr></thead>
+          <tbody>{a.ai_crawlers.map((b) => (
+            <tr key={b.bot} className="border-b border-slate-100"><td className="py-1.5 font-medium">{b.bot}</td><td>{b.purpose}</td><td>{b.kind}</td>
+              <td className={b.allowed ? "text-green-700" : "text-red-700"}>{b.allowed ? "Allowed" : "Blocked"} <span className="text-xs text-slate-400">({b.evidence})</span></td></tr>))}</tbody>
+        </table>
+        <p className="mt-2 text-xs text-slate-500">llms.txt: {a.llms_txt == null ? "not checked" : a.llms_txt ? "found" : "not found (optional proposal)"}. Blocking training bots is a business choice; blocking search bots keeps you out of AI answers.</p></div>)}
+      <p className="mt-3 text-xs text-slate-400">{a.pages_analysed} pages analysed. Method: {a.method}</p>
+    </Card>
   );
 }
 

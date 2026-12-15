@@ -106,6 +106,14 @@ ISSUE_TYPES = {
     "no_structured_data": ("low", "structured", "No structured data (schema.org) found on any crawled page"),
     "invalid_structured_data": ("medium", "structured", "JSON-LD block could not be parsed"),
     "missing_og_tags": ("low", "structured", "Missing Open Graph tags for social sharing"),
+    # --- site-level content analysis (services/site_analysis.py) ---
+    "near_duplicate_content": ("medium", "content", "Page text is almost the same as another page"),
+    "keyword_cannibalization": ("high", "content", "Pages compete for the same topic and search intent"),
+    "keyword_stuffing": ("medium", "content", "A word or phrase is repeated unnaturally often"),
+    "weak_internal_links": ("low", "links", "Page has 0-1 inbound internal links"),
+    "ai_search_crawler_blocked": ("high", "crawl", "AI search crawlers are blocked in robots.txt"),
+    "ai_training_crawler_blocked": ("low", "crawl", "AI training crawlers are blocked in robots.txt (a choice)"),
+    "missing_llms_txt": ("low", "crawl", "No /llms.txt file (optional, emerging proposal)"),
     # --- international ---
     "hreflang_invalid": ("low", "international", "hreflang value is not a valid language/region code"),
 }
