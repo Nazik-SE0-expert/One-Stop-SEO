@@ -321,7 +321,7 @@ export function ResearchWriteCard({ project, onDone, onOpen }: { project: Projec
               <Radio key={l.key} checked={!f.custom && f.length === l.key} onChange={() => setF({ ...f, length: l.key, custom: 0 })}
                 label={`${l.min.toLocaleString()}–${l.max.toLocaleString()} words`} />))}</div>
             <label className="mt-2 flex items-center gap-2 text-xs text-slate-600">Or exact number of words:
-              <input type="number" min={0} step={100} className="w-28 rounded border border-slate-300 px-2 py-1" value={f.custom || ""} placeholder="e.g. 4500"
+              <input type="number" min={0} step={1} className="w-28 rounded border border-slate-300 px-2 py-1" value={f.custom || ""} placeholder="e.g. 4500"
                 onChange={(e) => setF({ ...f, custom: Number(e.target.value) || 0 })} /></label>
             {rewrite && (
               <div className="mt-3 grid gap-3 md:grid-cols-2">
@@ -613,6 +613,51 @@ export function articleWords(d: Draft): number {
     .split(/\s+/).filter(Boolean).length;
 }
 
+type Social = { facebook_post: string; x_thread: string[]; linkedin_post: string; og_twitter_tags: string; model: string; generated_at: string;
+  youtube: { title: string; description: string; tags: string[]; script_outline: string[]; shorts_ideas: string[] } };
+
+function CopyBlock({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="rounded-md border border-slate-200 p-3">
+      <div className="mb-1 flex items-center justify-between"><b className="text-sm">{title}</b>
+        <button className="text-xs text-blue-700" onClick={() => navigator.clipboard.writeText(text)}>Copy</button></div>
+      <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700">{text}</pre>
+    </div>
+  );
+}
+
+function SocialPanel({ approvalId, initial }: { approvalId: number; initial?: Social }) {
+  const [s, setS] = useState<Social | undefined>(initial);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const run = async () => {
+    setBusy(true); setErr("");
+    try { setS(await api.post<Social>(`/api/approvals/${approvalId}/social`)); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Could not create the posts"); }
+    finally { setBusy(false); }
+  };
+  return (
+    <details className="rounded-lg border border-slate-200 p-3" open={!!s}>
+      <summary className="cursor-pointer text-sm font-semibold">Social media versions (Facebook, X, LinkedIn, YouTube)</summary>
+      <div className="mt-3 space-y-3">
+        <div className="flex items-center gap-3">
+          <Button variant="secondary" onClick={run} disabled={busy}>{busy ? "Writing…" : s ? "Write again" : "Create social posts"}</Button>
+          <span className="text-xs text-slate-500">Rewritten for each platform from this article&apos;s own facts. Replace {"{URL}"} with the page link after publishing.</span>
+        </div>
+        <ErrorText error={err} />
+        {s && <>
+          <p className="text-xs text-slate-500"><DataLabel label="ai" /> {s.model} · {fmtDate(s.generated_at)}</p>
+          <CopyBlock title="Facebook post" text={s.facebook_post} />
+          <CopyBlock title={`X (Twitter) thread · ${s.x_thread.length} posts`} text={s.x_thread.map((t, i) => `${i + 1}/ ${t}`).join("\n\n")} />
+          <CopyBlock title="LinkedIn post" text={s.linkedin_post} />
+          <CopyBlock title="YouTube" text={`Title: ${s.youtube.title}\n\nDescription:\n${s.youtube.description}\n\nTags: ${s.youtube.tags.join(", ")}\n\nScript outline:\n${s.youtube.script_outline.map((x, i) => `${i + 1}. ${x}`).join("\n")}\n\nShorts ideas:\n${s.youtube.shorts_ideas.map((x) => `- ${x}`).join("\n")}`} />
+          <CopyBlock title="Open Graph + Twitter Card tags (paste in <head>)" text={s.og_twitter_tags} />
+        </>}
+      </div>
+    </details>
+  );
+}
+
 function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange: () => void; initialOpen?: boolean }) {
   const p = a.payload as { draft: Draft; checks: Checks; label: Label };
   const [d, setD] = useState<Draft>(p.draft);
@@ -638,6 +683,16 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
     setError("");
     try { await api.post(`/api/approvals/${a.id}/decision`, { decision }); onChange(); }
     catch (e) { setError(e instanceof Error ? e.message : "Failed"); }
+  }
+  async function download(format: "html" | "md" | "docx") {
+    setError("");
+    try {
+      const b = await api.blob(`/api/approvals/${a.id}/export?format=${format}`);
+      const el = document.createElement("a");
+      el.href = URL.createObjectURL(b);
+      el.download = `${(d.h1 || a.target).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "article"}.${format}`;
+      el.click();
+    } catch (e) { setError(e instanceof Error ? e.message : "Download failed"); }
   }
   const markdown = `# ${d.h1}\n\n${d.direct_answer}\n\n${d.body_markdown}\n\n## FAQ\n\n${d.faq.map((f) => `### ${f.q}\n\n${f.a}`).join("\n\n")}`;
 
@@ -687,7 +742,13 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
               {pending && <Button onClick={() => decide("approved")} disabled={dirty || !checks.can_approve}>Approve</Button>}
               {pending && <Button variant="secondary" onClick={() => decide("rejected")}>Reject</Button>}
               <Button variant="secondary" onClick={() => navigator.clipboard.writeText(markdown)}>Copy as Markdown</Button>
+              <span className="ml-auto flex items-center gap-1 text-xs text-slate-500">Download:
+                {(["html", "md", "docx"] as const).map((f) => (
+                  <button key={f} disabled={dirty} title={dirty ? "Save your edits first" : undefined}
+                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                    onClick={() => download(f)}>{{ html: "HTML", md: "Markdown", docx: "Word" }[f]}</button>))}</span>
             </div>
+            <SocialPanel approvalId={a.id} initial={(a.payload as { social?: Social }).social} />
             {pending && dirty && <p className="text-xs text-slate-500">Save your edits first; the checks run again on every save.</p>}
           </div>
           <div className="space-y-3">

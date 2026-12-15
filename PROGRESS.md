@@ -5,14 +5,20 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (83 passing after M2).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (87 passing after M3).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
 - [x] **M0 (2026-12-14):** workspaces, roles, tenant isolation, versioned migrations, Team page, platform plan docs.
 - [x] **M1 Setup (2026-12-15):** environment checked (Windows 11, i5-8365U 4C/8T, 7.8 GB RAM, 7.3 GB disk free, Python 3.15, Node 24, no Docker). Written: PLAN.md, DECISIONS.md, PROGRESS.md and docs/FREE_SERVICES.md. Git set up in the project folder.
 - [x] **M2 Site Audit advanced (2026-12-15):** `services/site_analysis.py` adds keyword cannibalisation (title/H1 overlap + body TF-IDF + same intent + no distinct modifier; groups only when every pair competes; home page excluded), near-duplicates (5-word shingles with differing title words masked, which catches doorway city pages), keyword stuffing (own-topic aware), internal-link suggestions (source → target + anchor + reason + priority; max 3 per source and 5 per target), weak-inlink pages, link graph data, AI-crawler access (11 bots) and the llms.txt check. Boilerplate (nav/header/footer and site-wide blocks) is removed before the analysis. `services/issue_guide.py` gives why + how-to-fix for all 74 issue types. CSV export. UI: Site analysis card, why/fix toggles, CSV button. Verified on a real 39-page site: 6 plausible cannibalisation groups, 1 stuffing page, 0 false city-page groups. 83 tests pass.
-- [ ] M3 Content Writer polish
+- [x] **M3 Content Writer polish (2026-12-15):**
+  - Any word count: the free number input accepts any value, and the outline grows up to 40 H2 sections (about 20k words).
+  - Score breakdown adds Readability, Internal links, E-E-A-T signals and Originality. Originality is now measured: CRC32 fingerprints of competitor 5-word phrases are stored with the research, replacing the old "manual" check, and it blocks approval at 25% or more overlap.
+  - Exports: HTML (with meta, OG/Twitter tags and JSON-LD), Markdown and Word (python-docx).
+  - Social posts: Facebook, X thread, LinkedIn and YouTube (title, description, tags, script outline, Shorts ideas), written by the AI from the article's facts only. OG/Twitter tags are built from the draft.
+  - Verified with Groq on a real 6.8k-word article (social posts in 3.1 s; DOCX with 68 headings).
+  - 87 tests pass.
 - [ ] M4 Keyword Research
 - [ ] M5 AI Visibility Checker
 - [ ] M6 Local SEO + GBP

@@ -91,6 +91,27 @@ def similarity(a: str, b: str, mask: list[str] | None = None) -> float:
     return len(sa & sb) / len(sa | sb) if sa and sb else 0.0
 
 
+def fingerprint(text: str, keep: int = 4, cap: int = 4000) -> list[int]:
+    """Stable sample of a page's 5-word phrases (CRC32, keep 1 in `keep`), stored with the research so a draft
+    can later be checked for copied phrasing without storing competitors' full text."""
+    import zlib
+    out = sorted({h for h in (zlib.crc32(s.encode()) for s in shingles(text)) if h % keep == 0})
+    return out[:cap]
+
+
+def originality(draft: dict, research: dict | None) -> dict | None:
+    """Share of the draft's sampled 5-word phrases that also appear on each competitor page (measured)."""
+    pages = [p for p in (research or {}).get("top_pages") or [] if p.get("fingerprint")]
+    if not pages:
+        return None
+    mine = set(fingerprint(full_text(draft), cap=100000))
+    if not mine:
+        return None
+    worst = max(({"url": p["url"], "share": len(mine & set(p["fingerprint"])) / len(mine)} for p in pages),
+                key=lambda x: x["share"])
+    return {"max_share": round(worst["share"], 3), "url": worst["url"], "pages_compared": len(pages)}
+
+
 def research_checks(draft: dict, keyword: str, opts: dict | None = None) -> list[dict]:
     """Checks from the content-ranking research. opts: author, city, fan_out, other_drafts, current_year."""
     o = opts or {}
@@ -319,6 +340,39 @@ def content_score(draft: dict, research: dict | None, seo_checks: list[dict]) ->
                       "value": sum(1 if c["status"] == "pass" else 0.4 if c["status"] == "warn" else 0 for c in ai) / len(ai),
                       "detail": "Answer-first sections, sub-questions answered, evidence (statistics, sources, quotes)"})
 
+    # Readability: average sentence length (shorter reads easier; 20 words or fewer is ideal).
+    sents = [x for x in re.split(r"(?<=[.!?])\s+", text) if len(x.split()) > 2]
+    if sents:
+        avg = sum(len(x.split()) for x in sents) / len(sents)
+        parts.append({"name": "Readability", "weight": 10, "value": max(0.0, min(1.0, (35 - avg) / 15)),
+                      "detail": f"average sentence {avg:.1f} words (20 or fewer is easiest to read)"})
+
+    # Internal links: about one relevant link per 300 words, at least 2.
+    site = ((draft.get("internal_links_source") or {}).get("website") or "").lower()
+    host = re.sub(r"^https?://(www\.)?", "", site).split("/")[0]
+    links = re.findall(r"\]\((https?://[^)\s]+)\)", draft.get("body_markdown") or "")
+    if host:
+        internal = [u for u in links if host in u.lower()]
+        want = max(2, words // 300)
+        parts.append({"name": "Internal links", "weight": 10, "value": min(1.0, len(internal) / want),
+                      "detail": f"{len(internal)} links to your site (aim for about {want})"})
+    external = [u for u in links if not host or host not in u.lower()]
+
+    # E-E-A-T signals that can be checked in the text.
+    by_name = {c["name"]: c["status"] for c in seo_checks}
+    eeat = [("author byline", by_name.get("author_byline") == "pass"),
+            ("evidence (statistics, sources, quotes)", by_name.get("evidence_for_ai_citation") == "pass"),
+            ("no unfilled facts", by_name.get("fact_needed_markers") == "pass"),
+            ("cites outside sources", bool(external))]
+    parts.append({"name": "E-E-A-T signals", "weight": 10, "value": sum(ok for _, ok in eeat) / len(eeat),
+                  "detail": ", ".join(f"{n}: {'yes' if ok else 'no'}" for n, ok in eeat),
+                  "missing": [n for n, ok in eeat if not ok]})
+
+    orig = originality(draft, research)
+    if orig is not None:
+        parts.append({"name": "Originality", "weight": 10, "value": max(0.0, 1 - orig["max_share"] / 0.25),
+                      "detail": f"{round(orig['max_share'] * 100, 1)}% phrase overlap with the closest competitor page"})
+
     counts = sorted(p["word_count"] for p in research.get("top_pages") or [] if p.get("word_count"))
     if counts:
         median = counts[len(counts) // 2]
@@ -445,7 +499,15 @@ def check_draft(draft: dict, keyword: str, content_gaps: list, facts_text: str, 
                       + "; ".join(markers[:10]), blocking=bool(markers)))
 
     # Originality.
-    checks.append(chk("manual", "originality", "Manual review required. Automatic plagiarism checking is future "
+    orig = originality(draft, research)
+    if orig is not None:
+        pct = round(orig["max_share"] * 100, 1)
+        checks.append(chk("pass" if pct < 10 else "warn" if pct < 25 else "fail", "originality",
+                          f"{pct}% of the draft's 5-word phrases also appear on {orig['url']} (most similar of "
+                          f"{orig['pages_compared']} competitor pages). Under 10% is normal overlap.",
+                          blocking=pct >= 25, basis="Measured: phrase fingerprints of the crawled top pages"))
+    else:
+        checks.append(chk("manual", "originality", "Manual review required. Automatic plagiarism checking is future "
                       "work (needs a plagiarism API)."))
     checks.append(chk("manual", "human_fact_check", "A person must check every claim, title, meta description and "
                       "schema before publishing.", basis="Google: guidance on AI-generated content"))

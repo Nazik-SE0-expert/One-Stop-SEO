@@ -319,7 +319,8 @@ class ContentResearchAgent(Agent):
         top_pages = [{k: p.get(k) for k in ("rank", "url", "found_via", "status", "robots_allowed", "error", "title",
                                             "meta_description", "h1", "h2", "h3", "word_count", "content_type",
                                             "jsonld_types", "lists_tables", "has_author", "has_date", "faq_questions")}
-                     | {"unique_headings": rare_by_url.get(p["url"], [])[:8]} for p in pages]
+                     | {"unique_headings": rare_by_url.get(p["url"], [])[:8],
+                        "fingerprint": content_checks.fingerprint(p.get("text") or "")} for p in pages]
 
         faqs = [{"question": q["question"], "source": "Google People Also Ask", "label": "provider"}
                 for q in google["data"].get("people_also_ask") or [] if q.get("question")]
@@ -765,7 +766,7 @@ def sectionwise_draft(research: dict, analysis: dict, i: dict, facts: dict, raw_
     areas = next((h for h in base_h2 if h.lower().endswith("areas we serve")), "")
     long_form = target >= 2200
     if long_form:
-        n = max(6, min(16, round(target / 480)))
+        n = max(6, min(40, round(target / 480)))  # 40 H2s covers ~20k words; longer pieces get longer sections
         h3 = 3 if target / n >= 420 else 2
         outline = plan_outline(research, analysis, i, [h for h in base_h2 if h != areas], n, h3)
         if areas:

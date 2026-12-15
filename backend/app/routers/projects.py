@@ -16,7 +16,7 @@ from ..schemas import (ApprovalOut, ContactIn, ContentDraftIn, ContactOut, Decis
                        ProjectOut, ScheduleIn, TaskOut, WorkflowIn)
 from ..services.issue_guide import guide
 from ..security import current_org_id, get_current_user, get_owned_project, log_action, resolve_org
-from ..services import content_checks, execution, llm, rank_grid, research_sources
+from ..services import content_checks, content_export, execution, llm, rank_grid, research_sources
 from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, category_of
 from ..services.report import build_report
 from ..services.site_render import export_zip, render_page
@@ -392,6 +392,51 @@ def _recheck_content(db: Session, approval: Approval, draft: dict) -> dict:
         if d.get("title_tag"):
             others.append({"title": d["title_tag"], "text": content_checks.full_text(d), "city": o.get("city", "")})
     return content_pipeline.recheck(approval, draft, research_text, research.output if research else None, others[:10])
+
+
+@router.get("/approvals/{approval_id}/export")
+def export_content(approval_id: int, format: str = "html", user: User = Depends(get_current_user),
+                   db: Session = Depends(get_db)):
+    """Download an article as HTML (with meta, OG/Twitter tags and JSON-LD), Markdown or Word (DOCX)."""
+    approval = _owned_approval(approval_id, user, db)
+    if approval.action_type != "approve_content":
+        raise HTTPException(400, "Not a content draft")
+    draft = approval.payload.get("draft", {})
+    name = content_export.slugify(draft.get("h1") or draft.get("title_tag") or approval.target)
+    if format == "md":
+        body, mime, ext = content_export.to_markdown(draft), "text/markdown; charset=utf-8", "md"
+    elif format == "docx":
+        body, ext = content_export.to_docx(draft), "docx"
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    elif format == "html":
+        body, mime, ext = content_export.to_html(draft), "text/html; charset=utf-8", "html"
+    else:
+        raise HTTPException(422, "format must be html, md or docx")
+    return Response(body, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{ext}"'})
+
+
+@router.post("/approvals/{approval_id}/social")
+def social_assets(approval_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Facebook, X thread, LinkedIn and YouTube versions of an article (AI, from the article's own facts),
+    plus Open Graph / Twitter Card tags built from its title and description."""
+    approval = _owned_approval(approval_id, user, db)
+    if approval.action_type != "approve_content":
+        raise HTTPException(400, "Not a content draft")
+    draft = approval.payload.get("draft", {})
+    article = content_export.to_markdown(draft)[:24000]
+    try:
+        out = llm.complete_json("social media editor", content_export.SOCIAL_TASK, llm.wrap_untrusted(article),
+                                content_export.SOCIAL_SCHEMA,
+                                {"facebook_post": str, "x_thread": list, "linkedin_post": str, "youtube": dict},
+                                max_tokens=3500)
+    except llm.LLMUnavailable as e:
+        raise HTTPException(503, str(e))
+    social = {**out, "og_twitter_tags": content_export.social_tags(draft), "label": "ai", "model": llm.model_name(),
+              "generated_at": datetime.now(timezone.utc).isoformat()}
+    approval.payload = {**approval.payload, "social": social}
+    db.commit()
+    log_action(db, "social_assets", f"approval {approval_id}", user.id, approval.project_id)
+    return social
 
 
 @router.put("/approvals/{approval_id}/content", response_model=ApprovalOut)
