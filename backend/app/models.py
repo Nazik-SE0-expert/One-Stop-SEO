@@ -146,6 +146,21 @@ class Keyword(Base):
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class SavedKeyword(Base):
+    """The user's own keyword list (Keyword Research "+"), optionally mapped to a page of their site."""
+    __tablename__ = "saved_keywords"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    phrase: Mapped[str] = mapped_column(String(300))
+    volume: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    difficulty: Mapped[float | None] = mapped_column(Float, nullable=True)
+    intent: Mapped[str] = mapped_column(String(40), default="")
+    opportunity: Mapped[float | None] = mapped_column(Float, nullable=True)
+    target_url: Mapped[str] = mapped_column(String(1000), default="")
+    note: Mapped[str] = mapped_column(String(500), default="")
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class Competitor(Base):
     __tablename__ = "competitors"
     id: Mapped[int] = mapped_column(primary_key=True)

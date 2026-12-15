@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AgentResult, Approval, api, Project } from "@/lib/api";
+import { AgentResult, Approval, api, keywordFrom, Project } from "@/lib/api";
 import { Button, Card, DataLabel, Empty, ErrorText, Field, inputCls, Pill } from "../ui";
 import { fmtDate, lines, useData } from "./common";
 
@@ -247,7 +247,7 @@ export function ResearchWriteCard({ project, onDone, onOpen }: { project: Projec
   const [startError, setStartError] = useState("");
   const status = useData<Status>("/api/status");
   const [writer, setWriter] = useStoredText(`writer-${project.id}`);
-  const [f, setF] = useState({ keyword: /^\S+[-_]\S+$/.test(project.main_keyword.trim()) ? project.main_keyword.trim().replace(/[-_]+/g, " ") : project.main_keyword, intent: "transactional", city: "", country: project.target_country || "",
+  const [f, setF] = useState({ keyword: (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("keyword")) || keywordFrom(project.main_keyword), intent: "transactional", city: "", country: project.target_country || "",
     website: project.website_url || "", length: "1000-1500", custom: 0, language: "English", content_type: "blog_post",
     tone: TONES[0], audience: AUDIENCES[0], urls: "", rewrite_text: "", rewrite_url: "",
     brief_only: false, address: "", phone: "", use_surfer: true });

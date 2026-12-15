@@ -9,7 +9,7 @@ A module is marked **verified** only after it was run with a real input in the b
 | Audit (PROJECT_AUDIT.md) | done | Code read, 126 tests, browser sweep of 19 pages as two users |
 | R1 Foundations | **done** | Browser: a brand-new user opens Keyword Research, Content Writer, Website Audit and Design with no project form. The Library shows 62 real past runs; the Open view shows a run's saved document; no page errors. 4 new backend tests. |
 | R2 Content Writer | **done** | Browser, real draft ("group desert safari dubai", 5 readable top pages): live score 73 vs competitor average 45; excluding a competitor recalculates terms and target, re-including restores them; cutting the text drops the score to 33. Outline review shows the real 9-section outline. No page errors, desktop and mobile. 134 backend tests (5 new). |
-| R3 Keyword Research | to do | |
+| R3 Keyword Research | **done** (Search Console moves to R7) | Browser, owner's real results (347 keywords): saved a keyword, mapped it to one of the 39 crawled site pages, reloaded (list and mapping came back from the server), opened "Write content" (Content Writer prefilled). Test keywords removed afterwards. 136 backend tests (2 new). |
 | R4 Website Audit + WordPress | to do | |
 | R5 Design Suggester | to do | |
 | R6 AI Visibility | to do | |
@@ -71,3 +71,18 @@ A module is marked **verified** only after it was run with a real input in the b
   - The score is this project's own measure, not Google's.
   - No spaCy: entities are heuristic (capitalised names on 2+ pages), not a trained NER model (D4).
   - Pages that block fetching or render with JavaScript cannot be read.
+
+## R3 details (2026-12-15)
+- **Saved keyword list per site:**
+  - Stored on the server (`saved_keywords` table, `/api/projects/{id}/saved-keywords`), not just in one browser.
+  - Keywords saved earlier in a browser are moved up once.
+  - Duplicates are skipped; missing figures stay missing.
+- **Map to pages:** each saved keyword can be given the page it targets. The pages offered are the HTML pages from the latest Website Audit crawl (`/site-urls`), or you can type a URL. The mapping is included in the CSV.
+- **Hand-off actions:**
+  - Per keyword and for the list: Write content (Content Writer opens with the keyword), Check in AI answers (AI Visibility opens with the keywords as questions), Local rankings grid, Copy.
+  - Nothing runs until the user starts it.
+- **Honest gaps:**
+  - Missing volume reads "Data unavailable" with the reason (no free volume source).
+  - The list view now shows the free difficulty estimate as "29*" with its evidence, instead of n/a. It is labelled as an estimate, not a vendor KD.
+- **Already there before R3:** filters (intent, long-tail, low competition, local, questions, volume, KD, cluster), clusters, topical map, content gaps and striking distance (with a domain), CSV everywhere.
+- **Not done:** Search Console data. It needs the same Google OAuth client as the Business Profile, so it is built with R7.

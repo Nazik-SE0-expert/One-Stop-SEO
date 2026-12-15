@@ -25,7 +25,7 @@ def test_every_project_route_hides_foreign_data(client):
     owner, stranger, pid, cid = _setup(client)
     lead = client.post(f"/api/projects/{pid}/leads", headers=owner, json={"name": "Prospect", "website": "https://p.com"}).json()["id"]
     ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
-           "lead_id": lead, "n": 0}
+           "lead_id": lead, "n": 0, "item_id": 1}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)

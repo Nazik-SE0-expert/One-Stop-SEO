@@ -265,7 +265,7 @@ export function GeoTab({ project }: { project: Project }) {
   const ready = useData<AgentResult<GeoReadiness>[]>(`/api/projects/${project.id}/results?result_type=geo_readiness`);
   const vis = useData<AgentResult<GeoVisibility>[]>(`/api/projects/${project.id}/results?result_type=geo_visibility`);
   const overview = useData<VisOverview>(`/api/projects/${project.id}/ai-visibility`);
-  const [prompts, setPrompts] = useState("");
+  const [prompts, setPrompts] = useState(() => (typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).getAll("question").join("\n")));  // from Keyword Research
   const [rivals, setRivals] = useState("");
   const [runs, setRuns] = useState(3);
   const [picked, setPicked] = useState<string[] | null>(null);

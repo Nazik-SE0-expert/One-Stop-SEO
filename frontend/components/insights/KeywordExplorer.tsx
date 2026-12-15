@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, useMemo, useState } from "react";
-import { AgentResult, Project, keywordFrom } from "@/lib/api";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { AgentResult, Project, api, keywordFrom } from "@/lib/api";
 import { Button, Card, DataLabel, Empty, ErrorText, Field, inputCls } from "../ui";
 import { RunWorkflow, fmtDate, lines, useData } from "../tabs/common";
 import {
@@ -41,19 +41,41 @@ const FLAGS = [
 ] as const;
 type Flag = typeof FLAGS[number][0];
 
-type Picked = Pick<KwRow, "keyword" | "volume" | "difficulty" | "intent" | "opportunity">;
+type Saved = { id: number; keyword: string; volume: number | null; difficulty: number | null; intent: string; opportunity: number | null; target_url: string; note: string };
 
-/** Keywords the user collected with "+", kept per project in this browser. */
+/** The project's saved keyword list (server-side). Keywords collected earlier in this browser are moved up once. */
 function useSelected(projectId: number) {
-  const key = `kw-selected-${projectId}`;
-  const [items, setItems] = useState<Picked[]>(() => {
-    try { return JSON.parse(localStorage.getItem(key) ?? "[]"); } catch { return []; }
-  });
-  const save = (next: Picked[]) => { setItems(next); localStorage.setItem(key, JSON.stringify(next)); };
-  const has = (k: string) => items.some((x) => x.keyword === k);
-  const toggle = (r: KwRow) => save(has(r.keyword) ? items.filter((x) => x.keyword !== r.keyword)
-    : [...items, { keyword: r.keyword, volume: r.volume, difficulty: r.difficulty, intent: r.intent, opportunity: r.opportunity }]);
-  return { items, has, toggle, remove: (k: string) => save(items.filter((x) => x.keyword !== k)), clear: () => save([]) };
+  const url = `/api/projects/${projectId}/saved-keywords`;
+  const [items, setItems] = useState<Saved[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const legacyKey = `kw-selected-${projectId}`;
+        const legacy = JSON.parse(localStorage.getItem(legacyKey) ?? "[]") as { keyword: string }[];
+        const list = legacy.length ? await api.post<Saved[]>(url, legacy) : await api.get<Saved[]>(url);
+        if (legacy.length) localStorage.removeItem(legacyKey);
+        if (live) setItems(list);
+      } catch (e) { if (live) setError(e instanceof Error ? e.message : "Could not load the saved list"); }
+    })();
+    return () => { live = false; };
+  }, [url, projectId]);
+  const run = async (f: () => Promise<Saved[]>) => { setError(""); try { setItems(await f()); } catch (e) { setError(e instanceof Error ? e.message : "Failed"); } };
+  const find = (k: string) => items.find((x) => x.keyword.toLowerCase() === k.toLowerCase());
+  return {
+    items, error, has: (k: string) => Boolean(find(k)),
+    toggle: (r: KwRow) => {
+      const hit = find(r.keyword);
+      return run(async () => {
+        if (hit) { await api.del(`${url}/${hit.id}`); return items.filter((x) => x.id !== hit.id); }
+        return api.post<Saved[]>(url, [{ keyword: r.keyword, volume: r.volume, difficulty: r.difficulty ?? r.difficulty_est?.value ?? null, intent: r.intent, opportunity: r.opportunity }]);
+      });
+    },
+    remove: (k: string) => { const hit = find(k); if (hit) run(async () => { await api.del(`${url}/${hit.id}`); return items.filter((x) => x.id !== hit.id); }); },
+    mapTo: (id: number, target_url: string) => run(async () => { const k = await api.patch<Saved>(`${url}/${id}`, { target_url }); return items.map((x) => (x.id === id ? k : x)); }),
+    clear: () => run(async () => { await api.del(url); return []; }),
+  };
 }
 type Selected = ReturnType<typeof useSelected>;
 
@@ -108,7 +130,7 @@ export default function KeywordExplorer({ project, variant = "full" }: { project
           </div>
         )}
         {!current ? (results.data && <Empty>Enter a seed keyword and location, then click <b>Get Keywords</b>. You get two lists: keywords for traditional search (Google, Bing) and conversational keywords people use in AI search.</Empty>)
-          : <ExplorerView key={current.id} r={current} selected={selected} />}
+          : <ExplorerView key={current.id} r={current} selected={selected} projectId={project.id} />}
       </div>
     </div>
   );
@@ -116,28 +138,51 @@ export default function KeywordExplorer({ project, variant = "full" }: { project
 
 function SelectedPanel({ project, selected }: { project: Project; selected: Selected }) {
   const [copied, setCopied] = useState(false);
+  const [mapping, setMapping] = useState(false);
+  const [urls, setUrls] = useState<{ url: string; title: string }[] | null>(null);
   const { items } = selected;
+  async function startMapping() {
+    (document.activeElement as HTMLElement | null)?.blur();  // saves a page typed into the focused field (onBlur)
+    setMapping(!mapping);
+    if (urls === null) setUrls(await api.get<{ url: string; title: string }[]>(`/api/projects/${project.id}/site-urls`).catch(() => []));
+  }
   return (
     <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
       <h2 className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900">
-        Selected keywords {items.length > 0 && <span className="rounded-full bg-blue-600 px-2 text-xs text-white">{items.length}</span>}</h2>
-      {!items.length ? <p className="p-4 text-center text-sm text-slate-500">No keywords selected. Click <b>+</b> next to a keyword to add it.</p> : (
+        Saved keywords {items.length > 0 && <span className="rounded-full bg-blue-600 px-2 text-xs text-white">{items.length}</span>}</h2>
+      <ErrorText error={selected.error} />
+      {!items.length ? <p className="p-4 text-center text-sm text-slate-500">No keywords saved. Click <b>+</b> next to a keyword to save it to this site&apos;s list.</p> : (
         <div className="p-3">
-          <ul className="max-h-72 space-y-1 overflow-y-auto">
+          <ul className="max-h-80 space-y-1 overflow-y-auto">
             {items.map((k) => (
-              <li key={k.keyword} className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-sm hover:bg-slate-50">
-                <span className="min-w-0 truncate" title={k.keyword}>{k.keyword}</span>
-                <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">{k.volume !== null ? shortNum(k.volume) : "n/a"}
-                  <button onClick={() => selected.remove(k.keyword)} className="text-slate-400 hover:text-red-600" aria-label={`Remove ${k.keyword}`}>✕</button></span>
+              <li key={k.id} className="rounded-md px-2 py-1 text-sm hover:bg-slate-50">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate" title={k.keyword}>{k.keyword}</span>
+                  <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
+                    <span title={k.volume === null ? "Search volume: data unavailable (no free source)" : "Monthly searches (provider)"}>{k.volume !== null ? shortNum(k.volume) : "n/a"}</span>
+                    <button onClick={() => selected.remove(k.keyword)} className="text-slate-400 hover:text-red-600" aria-label={`Remove ${k.keyword}`}>✕</button></span>
+                </div>
+                {mapping ? <input list="kw-site-urls" defaultValue={k.target_url} placeholder="Page this keyword targets"
+                  onBlur={(e) => { if (e.target.value.trim() !== k.target_url) selected.mapTo(k.id, e.target.value.trim()); }}
+                  className="mt-1 w-full rounded border border-slate-300 px-1.5 py-1 text-xs" />
+                  : k.target_url && <div className="truncate text-[11px] text-green-700" title={k.target_url}>→ {k.target_url.replace(/^https?:\/\/[^/]+/, "") || "/"}</div>}
               </li>))}
           </ul>
+          {mapping && <datalist id="kw-site-urls">{(urls ?? []).map((u) => <option key={u.url} value={u.url}>{u.title}</option>)}</datalist>}
+          {mapping && urls !== null && urls.length === 0 && <p className="mt-1 text-[11px] text-slate-500">Run a Website Audit to pick from your site&apos;s pages, or type a URL.</p>}
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-            <button className="rounded-md border border-slate-300 px-2 py-1.5 font-medium hover:bg-slate-50" onClick={() => downloadCsv(`selected-keywords-${project.id}.csv`, items)}>Export CSV</button>
+            <button className="rounded-md border border-slate-300 px-2 py-1.5 font-medium hover:bg-slate-50" onClick={startMapping}>{mapping ? "Done mapping" : "Map to pages"}</button>
+            <button className="rounded-md border border-slate-300 px-2 py-1.5 font-medium hover:bg-slate-50" onClick={() => downloadCsv(`saved-keywords-${project.id}.csv`,
+              items.map(({ keyword, volume, difficulty, intent, opportunity, target_url }) => ({ keyword, volume, difficulty, intent, opportunity, target_url })))}>Export CSV</button>
             <button className="rounded-md border border-slate-300 px-2 py-1.5 font-medium hover:bg-slate-50" onClick={() => {
               navigator.clipboard?.writeText(items.map((k) => k.keyword).join("\n")); setCopied(true); setTimeout(() => setCopied(false), 1500);
             }}>{copied ? "Copied ✓" : "Copy list"}</button>
             <Link className="rounded-md bg-blue-700 px-2 py-1.5 text-center font-medium text-white hover:bg-blue-800" href={`/local-grid?project=${project.id}&keyword=${encodeURIComponent(items[0].keyword)}`}>Get rankings (grid)</Link>
-            <button className="rounded-md border border-slate-300 px-2 py-1.5 font-medium text-slate-600 hover:bg-slate-50" onClick={selected.clear}>Clear</button>
+            <Link className="rounded-md bg-violet-700 px-2 py-1.5 text-center font-medium text-white hover:bg-violet-800" href={`/content?project=${project.id}&keyword=${encodeURIComponent(items[0].keyword)}`}
+              title={`Opens the Content Writer with “${items[0].keyword}”`}>Write content</Link>
+            <Link className="rounded-md border border-slate-300 px-2 py-1.5 text-center font-medium hover:bg-slate-50" href={`/geo?project=${project.id}&${items.slice(0, 10).map((k) => `question=${encodeURIComponent(k.keyword)}`).join("&")}`}
+              title="Ask AI assistants these keywords and see whether they mention you">Check in AI answers</Link>
+            <button className="col-span-2 rounded-md border border-slate-300 px-2 py-1.5 font-medium text-slate-600 hover:bg-slate-50" onClick={() => { if (confirm("Remove every saved keyword of this site?")) selected.clear(); }}>Clear list</button>
           </div>
         </div>)}
     </section>
@@ -147,7 +192,7 @@ function SelectedPanel({ project, selected }: { project: Project; selected: Sele
 /** Conversational = how people ask AI assistants: questions or 6+ word phrases (rule-based split). */
 const isConversational = (r: KwRow) => r.question || r.words >= 6;
 
-function ExplorerView({ r, selected }: { r: AgentResult<Explorer>; selected: Selected }) {
+function ExplorerView({ r, selected, projectId }: { r: AgentResult<Explorer>; selected: Selected; projectId: number }) {
   const o = r.output;
   const [tab, setTab] = useState<"lists" | "table" | "clusters" | "map" | "gaps" | "striking">("lists");
   const s = o.summary;
@@ -196,9 +241,9 @@ function ExplorerView({ r, selected }: { r: AgentResult<Explorer>; selected: Sel
         ))}
       </div>
       {tab === "lists" && <>
-        <KeywordList title="Traditional Search Keywords" rows={traditional} selected={selected} domain={o.domain}
+        <KeywordList title="Traditional Search Keywords" rows={traditional} selected={selected} domain={o.domain} projectId={projectId}
           desc="Keywords people type into traditional search engines such as Google and Bing." />
-        <KeywordList title="AI Search Keywords" rows={conversational} selected={selected} domain={o.domain}
+        <KeywordList title="AI Search Keywords" rows={conversational} selected={selected} domain={o.domain} projectId={projectId}
           desc="Questions and longer conversational phrases, the way people ask ChatGPT, Gemini or Google AI Overviews. (Rule-based split: questions and phrases of 6+ words. Volumes, where shown, are Google search volumes.)" />
       </>}
       {tab === "table" && <KeywordTable o={o} />}
@@ -218,7 +263,7 @@ function ExplorerView({ r, selected }: { r: AgentResult<Explorer>; selected: Sel
   );
 }
 
-function KeywordList({ title, desc, rows, selected, domain }: { title: string; desc: string; rows: KwRow[]; selected: Selected; domain: string }) {
+function KeywordList({ title, desc, rows, selected, domain, projectId }: { title: string; desc: string; rows: KwRow[]; selected: Selected; domain: string; projectId: number }) {
   const [limit, setLimit] = useState(25);
   const [open, setOpen] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
@@ -242,7 +287,10 @@ function KeywordList({ title, desc, rows, selected, domain }: { title: string; d
           {sorted.slice(0, limit).map((k) => {
             const on = selected.has(k.keyword);
             const gauges = <>
-              <Gauge fill={k.difficulty === null ? null : k.difficulty / 100} text={k.difficulty === null ? "" : String(Math.round(k.difficulty))} color={kdColor(k.difficulty ?? 0)} title="Keyword difficulty 0-100 (provider)" />
+              {k.difficulty === null && k.difficulty_est?.value != null
+                ? <Gauge fill={k.difficulty_est.value / 100} text={`${Math.round(k.difficulty_est.value)}*`} color={kdColor(k.difficulty_est.value)}
+                    title={`Estimated difficulty (rule-based, from the live free search results: ${k.difficulty_est.evidence?.strong_sites.length ?? 0} very strong sites, ${k.difficulty_est.evidence?.exact_match_titles ?? 0} exact-match titles in the top ${k.difficulty_est.evidence?.results ?? 10}). Not a vendor KD.`} />
+                : <Gauge fill={k.difficulty === null ? null : k.difficulty / 100} text={k.difficulty === null ? "" : String(Math.round(k.difficulty))} color={kdColor(k.difficulty ?? 0)} title={k.difficulty === null ? "Difficulty: data unavailable" : "Keyword difficulty 0-100 (provider)"} />}
               <Gauge fill={k.volume === null ? null : Math.log10(k.volume + 1) / 5} text={k.volume === null ? "" : shortNum(k.volume)} color="#16a34a" title={k.volume === null ? "No volume data" : `${k.volume.toLocaleString()} searches/month (provider)`} />
               <Gauge fill={k.opportunity === null ? null : k.opportunity / 100} text={k.opportunity === null ? "" : String(Math.round(k.opportunity))} color={oppColor(k.opportunity ?? 0)} title="Opportunity score (rule-based)" />
             </>;
@@ -273,10 +321,13 @@ function KeywordList({ title, desc, rows, selected, domain }: { title: string; d
                       <div className="text-xs text-slate-500">Cluster: {k.cluster}</div></div>
                     <div><div className="text-xs text-slate-500">Your ranking</div>{k.position ? <a className="text-blue-700 hover:underline" href={k.ranking_url ?? undefined} target="_blank" rel="noreferrer">#{k.position}</a> : domain ? "not in results" : "add your domain"}
                       <div className="text-xs text-slate-500">Sources: {k.sources.join(", ")}</div></div>
+                    <KeywordActions keyword={k.keyword} projectId={projectId} />
                   </div>)}
               </li>);
           })}
         </ul>
+        {rows.some((k) => k.difficulty === null && k.difficulty_est?.value != null) &&
+          <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500">* Estimated difficulty: rule-based, from the live free search results (strong sites, exact-match titles). Hover for the evidence. Volume shows n/a: no free source has search volumes.</p>}
         {sorted.length > limit && <button className="w-full border-t border-slate-200 py-2.5 text-sm font-medium text-blue-700 hover:bg-slate-50" onClick={() => setLimit(limit + 25)}>Show more ({sorted.length - limit} left)</button>}
       </>}
     </section>
@@ -352,7 +403,7 @@ function KeywordTable({ o }: { o: Explorer }) {
                     </div>
                     <div className="text-[11px] text-slate-400">{r.cluster} · {r.sources.join(", ")}</div>
                   </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums">{fmtNum(r.volume) ?? <span className="text-xs italic text-slate-400">n/a</span>}</td>
+                  <td className="px-2 py-1.5 text-right tabular-nums">{fmtNum(r.volume) ?? <span className="text-xs italic text-slate-400" title="No free source gives search volumes. Connect a keyword data provider in Settings to fill this.">Data unavailable</span>}</td>
                   <td className="px-2 py-1.5">{r.difficulty === null && r.difficulty_est?.value != null
                     ? <span title={`Estimated from the live free search results: ${r.difficulty_est.evidence?.strong_sites.length ?? 0} very strong sites, ${r.difficulty_est.evidence?.exact_match_titles ?? 0} exact-match titles, ${r.difficulty_est.evidence?.home_pages ?? 0} home pages in the top ${r.difficulty_est.evidence?.results ?? 10}. ${r.difficulty_est.method ?? ""}`}>
                         <KdBadge kd={r.difficulty_est.value} /><span className="ml-0.5 text-[10px] text-slate-400">est.</span></span>
@@ -380,6 +431,21 @@ function KeywordTable({ o }: { o: Explorer }) {
         </div>
       </div>
     </Card>
+  );
+}
+
+/** Hand a keyword to the next module (prefilled there; nothing runs until you start it). */
+function KeywordActions({ keyword, projectId }: { keyword: string; projectId: number }) {
+  const q = encodeURIComponent(keyword);
+  const cls = "rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-violet-400 hover:text-violet-800";
+  return (
+    <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-2 sm:col-span-4">
+      <span className="text-xs text-slate-500">Use this keyword:</span>
+      <Link className={cls} href={`/content?project=${projectId}&keyword=${q}`}>Write content</Link>
+      <Link className={cls} href={`/geo?project=${projectId}&question=${q}`}>Check in AI answers</Link>
+      <Link className={cls} href={`/local-grid?project=${projectId}&keyword=${q}`}>Local rankings grid</Link>
+      <button className={cls} onClick={() => navigator.clipboard?.writeText(keyword)}>Copy</button>
+    </div>
   );
 }
 
