@@ -14,7 +14,7 @@ from ..models import (AgentResult, Approval, AuditIssue, AuditLog, BacklinkProsp
                       CrawledPage, GeneratedPage, Keyword, MonitorSchedule, Project, Task, User)
 from ..schemas import (ApprovalOut, ContactIn, ContentDraftIn, ContactOut, DecisionIn, OrchestrateIn, PageUpdateIn, ProjectIn,
                        ProjectOut, ScheduleIn, TaskOut, WorkflowIn)
-from ..security import get_current_user, get_owned_project, log_action
+from ..security import current_org_id, get_current_user, get_owned_project, log_action, resolve_org
 from ..services import content_checks, execution, llm, rank_grid, research_sources
 from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, category_of
 from ..services.report import build_report
@@ -66,9 +66,11 @@ def _latest_output(db: Session, project_id: int, result_type: str) -> tuple[dict
 
 
 @router.get("/dashboard")
-def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_db),
+              org_id: int | None = Depends(current_org_id)):
     """One card per project with its latest headline numbers (each with its source/date), plus totals."""
-    projects = db.scalars(select(Project).where(Project.user_id == user.id).order_by(Project.id.desc())).all()
+    org = resolve_org(db, user, org_id)
+    projects = db.scalars(select(Project).where(Project.org_id == org.id).order_by(Project.id.desc())).all()
     cards = []
     for p in projects:
         audit, audit_at = _latest_output(db, p.id, "audit_summary")
@@ -93,9 +95,9 @@ def dashboard(user: User = Depends(get_current_user), db: Session = Depends(get_
     return {"projects": cards, "totals": {
         "projects": len(cards), "pending_approvals": sum(c["pending_approvals"] for c in cards),
         "keyword_runs": db.query(AgentResult).join(Project, AgentResult.project_id == Project.id)
-        .filter(Project.user_id == user.id, AgentResult.result_type == "keyword_explorer").count(),
+        .filter(Project.org_id == org.id, AgentResult.result_type == "keyword_explorer").count(),
         "grid_scans": db.query(AgentResult).join(Project, AgentResult.project_id == Project.id)
-        .filter(Project.user_id == user.id, AgentResult.result_type == "rank_grid").count()}}
+        .filter(Project.org_id == org.id, AgentResult.result_type == "rank_grid").count()}}
 
 
 @router.get("/geocode")
@@ -111,13 +113,17 @@ def geocode(q: str, user: User = Depends(get_current_user)):
 
 # ---------- projects ----------
 @router.get("/projects", response_model=list[ProjectOut])
-def list_projects(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return db.scalars(select(Project).where(Project.user_id == user.id).order_by(Project.id.desc())).all()
+def list_projects(user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                  org_id: int | None = Depends(current_org_id)):
+    org = resolve_org(db, user, org_id)
+    return db.scalars(select(Project).where(Project.org_id == org.id).order_by(Project.id.desc())).all()
 
 
 @router.post("/projects", response_model=ProjectOut, status_code=201)
-def create_project(body: ProjectIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    project = Project(user_id=user.id, **body.model_dump())
+def create_project(body: ProjectIn, user: User = Depends(get_current_user), db: Session = Depends(get_db),
+                   org_id: int | None = Depends(current_org_id)):
+    org = resolve_org(db, user, org_id)
+    project = Project(user_id=user.id, org_id=org.id, **body.model_dump())
     db.add(project)
     db.commit()
     log_action(db, "create_project", project.project_name, user.id, project.id)

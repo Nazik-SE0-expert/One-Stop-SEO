@@ -7,9 +7,12 @@ from .agents import orchestrator
 from .agents.monitoring import start_scheduler
 from .config import settings
 from .db import Base, engine
-from .routers import auth, projects
+from .migrations import run_migrations
+from .security import request_method
+from .routers import auth, orgs, projects
 
 Base.metadata.create_all(bind=engine)
+run_migrations(engine)
 
 
 @asynccontextmanager
@@ -26,7 +29,20 @@ app.add_middleware(
     allow_origins=[o.strip() for o in settings.cors_origins.split(",") if o.strip()],
     allow_credentials=True, allow_methods=["*"], allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def remember_method(request, call_next):
+    """Lets permission checks know whether the current request reads or writes (viewer roles are read-only)."""
+    token = request_method.set(request.method)
+    try:
+        return await call_next(request)
+    finally:
+        request_method.reset(token)
+
+
 app.include_router(auth.router)
+app.include_router(orgs.router)
 app.include_router(projects.router)
 
 

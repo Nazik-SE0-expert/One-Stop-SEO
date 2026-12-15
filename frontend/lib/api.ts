@@ -76,7 +76,23 @@ export function setSession(token: string, user: { name: string; email: string })
 export function clearSession() {
   localStorage.removeItem("token");
   localStorage.removeItem("user");
+  localStorage.removeItem("org");
 }
+
+/** The workspace (organisation) the user is working in; none = their own first workspace. */
+export function getOrg(): number | null {
+  if (typeof window === "undefined") return null;
+  const v = Number(localStorage.getItem("org"));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+export function setOrg(id: number | null) {
+  if (id) localStorage.setItem("org", String(id));
+  else localStorage.removeItem("org");
+}
+
+export type Org = { id: number; name: string; role: "owner" | "admin" | "member" | "client_viewer"; members: number; projects: number; created_at: string };
+export type Member = { user_id: number; name: string; email: string; role: Org["role"]; since: string };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -88,6 +104,8 @@ async function request(path: string, init: RequestInit = {}): Promise<Response> 
   const headers = new Headers(init.headers);
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const org = getOrg();
+  if (org && !headers.has("X-Org-Id")) headers.set("X-Org-Id", String(org));
   if (init.body && typeof init.body === "string") headers.set("Content-Type", "application/json");
   const res = await fetch(`${API_URL}${path}`, { ...init, headers });
   if (res.status === 401 && typeof window !== "undefined" && !path.startsWith("/api/auth/")) {
@@ -115,6 +133,8 @@ export const api = {
   },
   put: async <T,>(path: string, body: unknown): Promise<T> =>
     (await request(path, { method: "PUT", body: JSON.stringify(body) })).json(),
+  patch: async <T,>(path: string, body: unknown): Promise<T> =>
+    (await request(path, { method: "PATCH", body: JSON.stringify(body) })).json(),
   del: async (path: string): Promise<void> => {
     await request(path, { method: "DELETE" });
   },

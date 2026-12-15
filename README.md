@@ -235,7 +235,7 @@ Task statuses: `queued`, `running`, `awaiting_approval`, `completed`, `failed` (
 | SEO data provider | DataForSEO (Labs `keyword_ideas`, `keyword_suggestions`, `keyword_overview`, `ranked_keywords`, `competitors_domain`, `relevant_pages`; SERP `google/organic`, `google/autocomplete`, `google/maps`; `backlinks/backlinks/live`), optional |
 | Performance data | Google PageSpeed Insights API v5 (Lighthouse lab data + CrUX field data when available), optional |
 | Audit evaluation | 66 checks; seeded test site: precision 1.00, recall 1.00 (`tests/test_audit.py`) |
-| Automated tests | 72 pytest tests (API, audit, AI paths with a fake model, orchestrator, GEO, monitoring, validation, backlink checker, content research pipeline and code checks, keyword explorer, local keyword research, competitor gap and rank grid with fake data sources, Ollama client) |
+| Automated tests | 76 pytest tests (API, workspaces and roles, a tenant-isolation sweep of every route, audit, AI paths with a fake model, orchestrator, GEO, monitoring, validation, backlink checker, content research pipeline and code checks, keyword explorer, local keyword research, competitor gap and rank grid with fake data sources, Ollama client) |
 | Crawler tools | httpx 0.29.0, BeautifulSoup 4.15.0, lxml 6.2.1, `urllib.robotparser` |
 | Auth | JWT (PyJWT 2.15.1), bcrypt 5.1.0 password hashing |
 | Tests | pytest 9.2.0 |

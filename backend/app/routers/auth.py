@@ -4,7 +4,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import User
+from ..migrations import ensure_personal_org
+from ..models import Membership, Organization, Project, User
 from ..schemas import RegisterIn, TokenOut, UserOut
 from ..security import create_access_token, get_current_user, hash_password, log_action, verify_password
 
@@ -18,6 +19,8 @@ def register(body: RegisterIn, db: Session = Depends(get_db)):
         raise HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists")
     user = User(name=body.name.strip(), email=email, password_hash=hash_password(body.password))
     db.add(user)
+    db.flush()
+    ensure_personal_org(db, user)  # every account starts with its own organisation (owner)
     db.commit()
     log_action(db, "register", user_id=user.id)
     return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
@@ -41,7 +44,21 @@ def me(user: User = Depends(get_current_user)):
 def delete_account(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Privacy requirement (report 3.7): users can delete their account and all project data."""
     from .projects import delete_project_data
-    for p in list(user.projects):
+    for m in db.scalars(select(Membership).where(Membership.user_id == user.id)).all():
+        others = db.scalars(select(Membership).where(Membership.org_id == m.org_id, Membership.user_id != user.id)).all()
+        if not others:  # sole member: the organisation and all its projects go
+            for p in db.scalars(select(Project).where(Project.org_id == m.org_id)).all():
+                delete_project_data(db, p.id)
+            db.delete(m)
+            db.flush()
+            db.delete(db.get(Organization, m.org_id))
+            continue
+        if m.role == "owner" and not any(o.role == "owner" for o in others):
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                "Make another member an owner of your organisation before deleting your account")
+        db.delete(m)
+    for p in db.scalars(select(Project).where(Project.user_id == user.id, Project.org_id.is_(None))).all():
         delete_project_data(db, p.id)
+    db.flush()
     db.delete(user)
     db.commit()

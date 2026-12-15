@@ -20,6 +20,7 @@ export const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
   { href: "/content", label: "Content Writing", icon: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" },
   { href: "/backlinks", label: "Backlinks Suggestion", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1M19 19v-4M17 17h4" },
   { href: "/backlink-checker", label: "Backlink Checker", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" },
+  { href: "/team", label: "Team & Workspaces", icon: "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8" },
 ];
 
 function Icon({ d }: { d: string }) {
