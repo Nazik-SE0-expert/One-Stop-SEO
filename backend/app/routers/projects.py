@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -11,7 +12,7 @@ from ..agents import content_pipeline, orchestrator
 from ..config import settings
 from ..db import get_db
 from ..models import (AgentResult, Approval, AuditIssue, AuditLog, BacklinkProspect, Competitor, Contact,
-                      CrawledPage, GeneratedPage, Keyword, MonitorSchedule, Project, Task, User)
+                      CrawledPage, GeneratedPage, Integration, Keyword, MonitorSchedule, Project, Task, User)
 from ..schemas import (ApprovalOut, ContactIn, ContentDraftIn, ContactOut, DecisionIn, OrchestrateIn, PageUpdateIn, ProjectIn,
                        ProjectOut, ScheduleIn, TaskOut, WorkflowIn)
 from ..services.issue_guide import guide
@@ -26,7 +27,7 @@ router = APIRouter(prefix="/api", tags=["projects"])
 
 def delete_project_data(db: Session, project_id: int) -> None:
     for model in (Approval, AgentResult, CrawledPage, AuditIssue, Keyword, Competitor, BacklinkProspect,
-                  GeneratedPage, Contact, AuditLog, MonitorSchedule):
+                  GeneratedPage, Contact, AuditLog, MonitorSchedule, Integration):
         db.execute(delete(model).where(model.project_id == project_id))
     db.execute(delete(Task).where(Task.project_id == project_id, Task.parent_id.is_not(None)))
     db.execute(delete(Task).where(Task.project_id == project_id))
@@ -283,6 +284,65 @@ def get_audit(project_id: int, user: User = Depends(get_current_user), db: Sessi
                    "word_count": p.data.get("word_count"), "response_ms": p.data.get("response_ms"),
                    "crawled_at": p.crawled_at} for p in pages],
     }
+
+
+class WordPressConnectIn(BaseModel):
+    site_url: str = Field(max_length=500)
+    username: str = Field(min_length=1, max_length=200)
+    app_password: str = Field(min_length=8, max_length=200)
+
+
+def _wp_out(integ: Integration | None) -> dict:
+    if not integ:
+        return {"connected": False}
+    return {"connected": integ.status == "connected", "status": integ.status, "base_url": integ.base_url,
+            "username": integ.username, "info": integ.info, "created_at": integ.created_at.isoformat()}
+
+
+@router.get("/projects/{project_id}/integrations/wordpress")
+def wordpress_status(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    get_owned_project(project_id, user, db)
+    return _wp_out(db.scalars(select(Integration).where(Integration.project_id == project_id,
+                                                        Integration.kind == "wordpress")).first())
+
+
+@router.post("/projects/{project_id}/integrations/wordpress")
+def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Test the Application Password against the site, then store it encrypted. The password is never returned."""
+    from ..security import encrypt_secret
+    from ..services import wordpress
+    get_owned_project(project_id, user, db)
+    try:
+        base = wordpress.check_site_url(body.site_url)
+        client = wordpress.WPClient(base, body.username.strip(), body.app_password)
+        try:
+            info = client.site_info()
+        finally:
+            client.close()
+    except wordpress.WPError as e:
+        raise HTTPException(400, str(e))
+    if not info["can_edit"]:
+        raise HTTPException(400, "This WordPress user cannot edit pages. Use an Editor or Administrator account.")
+    integ = db.scalars(select(Integration).where(Integration.project_id == project_id,
+                                                 Integration.kind == "wordpress")).first() or Integration(
+        project_id=project_id, kind="wordpress", created_by=user.id)
+    integ.base_url, integ.username, integ.status = base, body.username.strip(), "connected"
+    integ.secret_enc = encrypt_secret(body.app_password.replace(" ", ""))
+    integ.info = {k: info[k] for k in ("name", "seo_plugin", "user", "roles")}
+    db.add(integ)
+    db.commit()
+    log_action(db, "wordpress_connected", f"{base} as {integ.username}", user.id, project_id)
+    return _wp_out(integ)
+
+
+@router.delete("/projects/{project_id}/integrations/wordpress")
+def wordpress_disconnect(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    get_owned_project(project_id, user, db)
+    db.execute(delete(Integration).where(Integration.project_id == project_id, Integration.kind == "wordpress"))
+    db.commit()
+    log_action(db, "wordpress_disconnected", "", user.id, project_id)
+    return {"connected": False}
 
 
 @router.get("/projects/{project_id}/ai-visibility")

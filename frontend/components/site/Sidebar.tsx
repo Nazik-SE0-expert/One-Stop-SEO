@@ -18,6 +18,7 @@ export const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
   { href: "/geo", label: "GEO / AI Research", icon: "M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" },
   { href: "/audit", label: "Website Audit", icon: "M9 12l2 2 4-4M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" },
   { href: "/on-page", label: "On-page SEO", icon: "M4 5h16M4 10h10M4 15h16M4 20h7" },
+  { href: "/wordpress", label: "WordPress Auto-fix", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM4.5 9.5l4.5 11M9 6.5h7M10.5 6.5l4 11 3-8.5M7 6.5l4.5 12" },
   { href: "/content", label: "Content Writing", icon: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" },
   { href: "/backlinks", label: "Backlinks Suggestion", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1M19 19v-4M17 17h4" },
   { href: "/backlink-checker", label: "Backlink Checker", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" },

@@ -9,6 +9,10 @@ class Settings(BaseSettings):
     # SQLite for local development; set to a postgresql+psycopg:// URL for PostgreSQL.
     database_url: str = "sqlite:///./onestopseo.db"
     secret_key: str = "change-me-in-production"
+    # Fernet key for stored integration secrets (WordPress application passwords). Empty: derived from SECRET_KEY.
+    token_encryption_key: str = ""
+    # Allow integrations on localhost / private IPs (only for a local test WordPress). Off by default (SSRF guard).
+    allow_private_integrations: bool = False
     access_token_minutes: int = 60 * 24
     cors_origins: str = "http://localhost:3000"
 

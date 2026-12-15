@@ -22,6 +22,8 @@ def execute(db, approval: Approval) -> None:
     project = db.get(Project, approval.project_id)
     if approval.action_type == "update_page_field":
         _apply_page_field(db, project, approval)
+    elif approval.action_type == "wordpress_update":
+        _apply_wordpress(db, approval)
     elif approval.action_type == "update_external_page":
         approval.execution_status = "manual_required"
         approval.execution_detail = ("No CMS integration is connected, so this change was not applied "
@@ -62,7 +64,42 @@ def _apply_page_field(db, project, approval: Approval) -> None:
         approval.execution_detail = f"Validation failed, previous value restored. {detail}"
 
 
+def _apply_wordpress(db, approval: Approval) -> None:
+    import json
+    from . import wordpress
+    try:
+        client = wordpress.client_for(db, approval.project_id)
+        try:
+            res = wordpress.apply_change(client, approval.payload or {}, approval.proposed_value)
+        finally:
+            client.close()
+    except (wordpress.WPError, ValueError, KeyError) as e:
+        approval.execution_status, approval.execution_detail = "failed", str(e)[:500]
+        return
+    approval.execution_status, approval.execution_detail = res["status"], res["detail"]
+    approval.backup_value = json.dumps(res["backup"]) if res["backup"] else ""
+
+
+def _rollback_wordpress(db, approval: Approval) -> None:
+    import json
+    from . import wordpress
+    if not approval.backup_value:
+        raise ValueError("No backup was kept for this change.")
+    try:
+        client = wordpress.client_for(db, approval.project_id)
+        try:
+            detail = wordpress.rollback_change(client, approval.payload or {}, json.loads(approval.backup_value))
+        finally:
+            client.close()
+    except wordpress.WPError as e:
+        raise ValueError(str(e)) from e
+    approval.execution_status, approval.execution_detail = "rolled_back", detail
+    db.commit()
+
+
 def rollback(db, approval: Approval) -> None:
+    if approval.action_type == "wordpress_update" and approval.execution_status == "applied":
+        return _rollback_wordpress(db, approval)
     if approval.action_type != "update_page_field" or approval.execution_status != "applied":
         raise ValueError("Only applied page changes can be rolled back.")
     page = db.scalars(select(GeneratedPage).where(GeneratedPage.project_id == approval.project_id,

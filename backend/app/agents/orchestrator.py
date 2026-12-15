@@ -22,6 +22,7 @@ from .backlinks import BacklinkResearchAgent
 from .base import AgentContext, AgentSkipped
 from .content_pipeline import ContentAnalystAgent, ContentResearchAgent, ContentWriterAgent
 from .geo import GEOAgent
+from .wordpress_fix import WordPressFixAgent
 from .insights import CompetitorGapAgent, KeywordExplorerAgent, LocalKeywordAgent, RankGridAgent
 from .marketing import MarketingAgent
 from .monitoring import MonitoringAgent
@@ -53,6 +54,7 @@ WORKFLOWS = {
                             "steps": lambda i: [OnPageSEOAgent(), ValidationAgent()]},
     "backlink_research": {"label": "Backlink check and suggestions", "steps": lambda i: [BacklinkResearchAgent()]},
     "local_seo": {"label": "Local SEO analysis", "steps": lambda i: [LocalSEOAgent()]},
+    "wordpress_fixes": {"label": "WordPress: propose fixes for approval", "steps": lambda i: [WordPressFixAgent()]},
     "keyword_explorer": {"label": "Keyword explorer (volume, difficulty, intent, clusters, topical map)",
                          "steps": lambda i: [KeywordExplorerAgent()]},
     "competitor_gap": {"label": "Competitor gap analysis (rankings, gaps, top pages, recommendations)",
@@ -92,6 +94,7 @@ WORKFLOW_INPUTS = {
     "local_keyword_research": {"seed": str, "category": str, "city": str, "areas": list, "country": str,
                                "website": str, "competitors": list, "mode": str},
     "rank_grid": {"keyword": str, "business_name": str, "lat": float, "lng": float, "size": int, "radius_km": float},
+    "wordpress_fixes": {"kinds": list, "max_changes": int},
     "geo_analysis": {"prompts": list, "runs": int, "engines": list, "competitors": list},
     "monitoring": {},
     "email_campaign": {"objective": str, "audience": str},
@@ -102,7 +105,7 @@ WORKFLOW_INPUTS = {
 def agent_catalog() -> list[dict]:
     """The Main Orchestrator and every specialist agent, for the UI and the report."""
     agents = [WebsiteDesignAgent(), KeywordResearchAgent(), CompetitorAnalysisAgent(), WebsiteAuditAgent(),
-              ContentGenerationAgent(), ContentResearchAgent(), ContentAnalystAgent(), OnPageSEOAgent(), BacklinkResearchAgent(), LocalSEOAgent(), GEOAgent(),
+              ContentGenerationAgent(), ContentResearchAgent(), ContentAnalystAgent(), OnPageSEOAgent(), BacklinkResearchAgent(), LocalSEOAgent(), GEOAgent(), WordPressFixAgent(),
               LocalKeywordAgent(), SEOStrategyAgent(), MonitoringAgent(), ValidationAgent(), MarketingAgent("whatsapp"),
               MarketingAgent("email")]
     used_in = {}

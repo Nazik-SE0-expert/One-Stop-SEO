@@ -97,3 +97,26 @@ def log_action(db: Session, action: str, detail: str = "", user_id: int | None =
                project_id: int | None = None) -> None:
     db.add(AuditLog(user_id=user_id, project_id=project_id, action=action, detail=detail))
     db.commit()
+
+
+# ---------- secrets at rest (integration passwords/tokens) ----------
+def _fernet():
+    import base64
+    import hashlib
+    from cryptography.fernet import Fernet
+    key = settings.token_encryption_key.strip()
+    if not key:
+        key = base64.urlsafe_b64encode(hashlib.sha256(("one-stop-seo:" + settings.secret_key).encode()).digest()).decode()
+    return Fernet(key.encode())
+
+
+def encrypt_secret(plain: str) -> str:
+    return _fernet().encrypt(plain.encode()).decode()
+
+
+def decrypt_secret(token: str) -> str:
+    from cryptography.fernet import InvalidToken
+    try:
+        return _fernet().decrypt(token.encode()).decode()
+    except InvalidToken as e:
+        raise ValueError("Stored secret cannot be decrypted (the encryption key changed). Reconnect the integration.") from e

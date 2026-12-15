@@ -143,6 +143,7 @@ export function ApprovalsTab({ project, actions }: { project: Project; actions?:
                       onChange={(e) => setEdits({ ...edits, [a.id]: e.target.value })} /></div>
                 </div>
               )}
+              {a.action_type === "wordpress_update" && <p className="mt-2 text-xs text-slate-500">Approving writes this change to WordPress now, reads it back to verify it, and keeps a backup so you can roll it back.{typeof a.payload?.link === "string" && <> <a className="text-blue-700" href={a.payload.link} target="_blank" rel="noreferrer">Open page</a></>}</p>}
               {a.action_type === "update_external_page" && <p className="mt-2 text-xs text-slate-500">No CMS is connected: approving records your decision, and you apply the change in your website editor.</p>}
               {(() => {
                 const v = a.payload?.validation as { status: string; checks: { status: "pass" | "warn" | "fail"; rule: string; detail: string }[] } | undefined;
@@ -170,7 +171,7 @@ export function ApprovalsTab({ project, actions }: { project: Project; actions?:
                 <td className="max-w-[200px] truncate font-mono text-xs">{a.target}</td>
                 <td><Pill value={a.decision} /><div className="text-xs text-slate-400">{fmtDate(a.decision_date)}</div></td>
                 <td><Pill value={a.execution_status} /><div className="text-xs text-slate-600">{a.execution_detail}</div></td>
-                <td>{a.execution_status === "applied" && a.action_type === "update_page_field" &&
+                <td>{a.execution_status === "applied" && ["update_page_field", "wordpress_update"].includes(a.action_type) &&
                   <button className="text-xs text-blue-700" onClick={() => rollback(a)}>Roll back</button>}</td>
               </tr>))}</tbody>
           </table>
