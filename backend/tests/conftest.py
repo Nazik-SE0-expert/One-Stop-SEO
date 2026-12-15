@@ -15,6 +15,7 @@ os.environ["DATAFORSEO_LOGIN"] = ""
 os.environ["CRAWL_DELAY_SECONDS"] = "0"
 os.environ["SMTP_HOST"] = ""
 os.environ["MONITOR_SCHEDULER_ENABLED"] = "false"
+os.environ["ALLOW_PRIVATE_CRAWL"] = "true"  # the test site runs on localhost
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402

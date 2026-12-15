@@ -139,3 +139,17 @@ def test_connect_propose_approve_verify_rollback(client, monkeypatch):
     refused = client.post(f"/api/approvals/{approvals['internal_link']['id']}/rollback", headers=h)
     assert refused.status_code == 400 and "Revisions" in refused.json()["detail"]
     assert client.delete(f"/api/projects/{pid}/integrations/wordpress", headers=h).json() == {"connected": False}
+
+
+def test_crawler_blocks_private_addresses(monkeypatch):
+    from app.services import netguard
+    from app.services.crawler import Crawler
+    monkeypatch.setattr(netguard.settings, "allow_private_crawl", False)
+    netguard._cache.clear()
+    c = Crawler(max_pages=1, check_links=False)
+    with pytest.raises(netguard.BlockedAddress):
+        c.client.get("http://169.254.169.254/latest/meta-data/")
+    with pytest.raises(netguard.BlockedAddress):
+        c.client.get("http://127.0.0.1:9/")
+    c.close()
+    assert netguard.is_public_host("93.184.216.34") and not netguard.is_public_host("10.1.2.3")

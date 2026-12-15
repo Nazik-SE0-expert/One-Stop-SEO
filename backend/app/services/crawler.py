@@ -18,6 +18,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from ..config import settings
+from .netguard import guard_request
 
 GENERIC_ANCHORS = {"click here", "here", "read more", "more", "learn more", "this", "link", "click", "go",
                    "this page", "details", "more info", "continue"}
@@ -376,6 +377,7 @@ class Crawler:
             timeout=settings.crawl_timeout_seconds,
             follow_redirects=True,
             headers={"User-Agent": settings.crawler_user_agent},
+            event_hooks={"request": [guard_request]},  # SSRF guard on every request and redirect hop
         )
 
     def close(self):

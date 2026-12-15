@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     token_encryption_key: str = ""
     # Allow integrations on localhost / private IPs (only for a local test WordPress). Off by default (SSRF guard).
     allow_private_integrations: bool = False
+    # Allow crawling/fetching localhost and private IPs (local testing only). Off by default (SSRF guard).
+    allow_private_crawl: bool = False
     access_token_minutes: int = 60 * 24
     cors_origins: str = "http://localhost:3000"
 
