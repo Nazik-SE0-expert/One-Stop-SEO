@@ -86,6 +86,8 @@ class PageData:
     lists_tables: int = 0
     has_icon_link: bool = False
     text_sample: str = ""
+    phones: list[str] = field(default_factory=list)       # from tel: links, schema and "+.." numbers in the text
+    local_business: dict = field(default_factory=dict)    # NAP from the first JSON-LD object with an address/phone
     text: str = ""  # full visible text (up to 40k chars) for site analysis; not stored in the database
     error: str = ""
 
@@ -122,6 +124,46 @@ def normalize_url(url: str) -> str:
 def _same_site(url: str, host: str) -> bool:
     h = urlparse(url).netloc.lower()
     return h == host or h == "www." + host or "www." + h == host
+
+
+PHONE_RE = re.compile(r"(?:\+|\b00)\d[\d\s().-]{6,17}\d")
+
+
+def _nap_objects(obj, out: list) -> None:
+    """JSON-LD objects that describe a business location (have an address or telephone)."""
+    if isinstance(obj, list):
+        for o in obj:
+            _nap_objects(o, out)
+    elif isinstance(obj, dict):
+        t = obj.get("@type")
+        t = t if isinstance(t, list) else [t]
+        if ("address" in obj or "telephone" in obj) and not {"Person", "PostalAddress", "WebSite", "WebPage"} & set(map(str, t)):
+            out.append(obj)
+        for v in obj.values():
+            if isinstance(v, (dict, list)):
+                _nap_objects(v, out)
+
+
+def nap_from_jsonld(obj) -> dict:
+    found: list = []
+    _nap_objects(obj, found)
+    if not found:
+        return {}
+    o = found[0]
+    addr = o.get("address")
+    addr = addr[0] if isinstance(addr, list) and addr else addr
+    if isinstance(addr, dict):
+        addr = {k: str(addr.get(k) or "")[:200] for k in ("streetAddress", "addressLocality", "addressRegion",
+                                                          "postalCode", "addressCountry") if addr.get(k)}
+    elif addr:
+        addr = {"text": str(addr)[:300]}
+    t = o.get("@type")
+    return {"type": t if isinstance(t, str) else ",".join(map(str, t or [])), "name": str(o.get("name") or "")[:200],
+            "telephone": str(o.get("telephone") or "")[:60], "address": addr or {},
+            "has_geo": bool(o.get("geo")), "has_hours": bool(o.get("openingHoursSpecification") or o.get("openingHours")),
+            "has_price_range": bool(o.get("priceRange")), "has_image": bool(o.get("image") or o.get("logo")),
+            "has_url": bool(o.get("url")), "same_as": len(o.get("sameAs") or []) if isinstance(o.get("sameAs"), list) else int(bool(o.get("sameAs"))),
+            "has_rating": bool(o.get("aggregateRating"))}
 
 
 def _jsonld_types(obj, out: list, same_as: list) -> None:
@@ -268,7 +310,10 @@ def parse_html(url: str, html: str, host: str) -> dict:
     types, same_as, invalid = [], [], 0
     for s in soup.find_all("script", attrs={"type": "application/ld+json"}):
         try:
-            _jsonld_types(json.loads(s.string or s.get_text() or ""), types, same_as)
+            obj = json.loads(s.string or s.get_text() or "")
+            _jsonld_types(obj, types, same_as)
+            if not out.get("local_business"):
+                out["local_business"] = nap_from_jsonld(obj)
         except (json.JSONDecodeError, TypeError):
             invalid += 1
     out["jsonld_types"] = sorted(set(types))[:20]
@@ -289,6 +334,9 @@ def parse_html(url: str, html: str, host: str) -> dict:
     out["word_count"] = len(text.split())
     out["content_hash"] = hashlib.sha1(" ".join(text.lower().split()).encode()).hexdigest() if text else ""
     out["text_sample"] = text[:1500]
+    phones = [a["href"][4:].strip() for a in soup.find_all("a", href=True) if a["href"].lower().startswith("tel:")]
+    phones += [(out.get("local_business") or {}).get("telephone") or ""] + PHONE_RE.findall(text)
+    out["phones"] = list(dict.fromkeys(p.strip() for p in phones if len(re.sub(r"\D", "", p)) >= 7))[:10]
     # Main content only, one text block per line, for site analysis: menus, header, footer, sidebars and forms
     # repeat on every page and would make all pages look alike (site_analysis also drops site-wide blocks).
     for tag in soup(["nav", "header", "footer", "aside", "form"]):

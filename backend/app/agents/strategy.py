@@ -1,5 +1,6 @@
 """SEO Strategy (30/60/90-day roadmap) and Local SEO agents."""
 from collections import Counter
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 
@@ -113,31 +114,79 @@ class SEOStrategyAgent(Agent):
 
 class LocalSEOAgent(Agent):
     name = "Local SEO Agent"
-    description = "Local keyword, location page and business profile recommendations."
+    description = ("Local SEO audit: NAP consistency, LocalBusiness schema, location pages, nearby competitors from "
+                   "OpenStreetMap and a Business Profile checklist, plus AI-drafted profile suggestions to copy.")
 
     def run(self, ctx: AgentContext) -> dict:
-        if not ctx.project.target_country and not ctx.inputs.get("location"):
-            raise AgentSkipped("Add a target country or location for local SEO analysis.")
+        from urllib.parse import urlparse
         from ..models import CrawledPage
-        crawled = ctx.db.scalars(select(CrawledPage).where(CrawledPage.project_id == ctx.project.id)).all()
-        measured = {
-            "pages_crawled": len(crawled),
-            "pages_with_structured_data": sum(1 for c in crawled if c.data.get("structured_data")),
-            "pages_mentioning_location": sum(
-                1 for c in crawled if (ctx.inputs.get("location") or ctx.project.target_country or "").lower()
-                in (c.data.get("text_sample") or "").lower()),
+        from ..services import local_seo, rank_grid
+        p, i = ctx.project, ctx.inputs
+        if not p.target_country and not i.get("location") and not p.website_url:
+            raise AgentSkipped("Add a website, target country or location for local SEO analysis.")
+        pages = [c.data for c in ctx.db.scalars(select(CrawledPage).where(CrawledPage.project_id == p.id)).all()]
+        gbp = i.get("gbp") or {}
+        domain = urlparse(p.website_url or "").netloc.lower().removeprefix("www.")
+        city = i.get("location") or ""
+        areas = i.get("areas") or ([city] if city else [])
+        nap = local_seo.nap_consistency(pages, p.business_name or "", gbp)
+        audit = {
+            "pages_crawled": len(pages),
+            "needs_audit": not pages or not any("phones" in pg for pg in pages),
+            "nap": nap,
+            "schema": local_seo.schema_check(pages, p.website_url or "") if pages else None,
+            "location_pages": local_seo.location_pages(pages, areas) if areas else None,
+            "measured_at": datetime.now(timezone.utc).isoformat(),
         }
-        out = llm.complete_json(
-            role="Local SEO Agent",
-            task=("Give local SEO recommendations: local keyword ideas (label them as ideas, no volumes), location "
-                  "page suggestions, Google Business Profile checklist items, citation/directory types to consider, "
-                  "and on-site NAP (name, address, phone) consistency checks. Use only supplied facts."),
-            inputs=llm.wrap_untrusted({"business": ctx.project_facts(), "location": ctx.inputs.get("location", ""),
-                                       "measured_site_signals": measured}),
-            schema_hint=('{"local_keyword_ideas": ["..."], "location_pages": [{"page": "...", "why": "..."}], '
-                         '"business_profile_checklist": ["..."], "citation_types": ["..."], "onsite_checks": ["..."]}'),
-            required={"local_keyword_ideas": list, "business_profile_checklist": list},
-        )
-        ctx.save_result("local_seo_measured", "measured", measured, source="One-Stop SEO crawler")
-        ctx.save_result("local_seo", "ai", out, source=llm.model_name())
-        return {"recommendations": len(out.get("business_profile_checklist", []))}
+        # Generator pre-filled only with facts we found or the owner typed in.
+        first = next((pg.get("local_business") for pg in pages if pg.get("local_business")), {}) or {}
+        addr = first.get("address") or {}
+        facts = {"name": p.business_name or first.get("name"), "url": p.website_url,
+                 "telephone": gbp.get("phone") or first.get("telephone") or (nap["phones"][0]["phone"] if nap["phones"] else ""),
+                 **{k: addr.get(k) for k in ("streetAddress", "addressLocality", "addressRegion", "postalCode", "addressCountry")},
+                 "lat": i.get("lat"), "lng": i.get("lng"), "hours": gbp.get("hours") if isinstance(gbp.get("hours"), str) else ""}
+        audit["schema_generator"] = local_seo.build_schema({k: v for k, v in facts.items() if v})
+        ctx.save_result("local_seo_audit", "measured", audit, source="One-Stop SEO crawler")
+        summary = {"nap_issues": len(nap["issues"]), "pages_crawled": len(pages)}
+
+        if gbp:
+            g = local_seo.gbp_audit(gbp, p.business_name or "", domain, city)
+            ctx.save_result("gbp_audit", "heuristic", g, source="Business Profile data entered by the owner")
+            summary["gbp_score"] = g["score"]
+
+        lat, lng = i.get("lat"), i.get("lng")
+        if (lat is None or lng is None) and city and i.get("find_competitors", True):
+            try:
+                hits = rank_grid.geocode(f"{city}, {p.target_country}" if p.target_country else city)
+                if hits:
+                    lat, lng = hits[0]["lat"], hits[0]["lng"]
+            except Exception:  # geocoding is optional
+                lat = lng = None
+        keyword = i.get("category") or p.niche or p.main_keyword or ""
+        if lat is not None and lng is not None and keyword and i.get("find_competitors", True):
+            comp = local_seo.osm_competitors(keyword, lat, lng, i.get("radius_km") or 5, domain)
+            comp.update({"keyword": keyword, "center": {"lat": lat, "lng": lng}, "radius_km": i.get("radius_km") or 5})
+            ctx.save_result("local_competitors", "provider", comp, source=comp["source"])
+            summary["osm_competitors"] = len(comp["places"])
+
+        if llm.enabled():
+            out = llm.complete_json(
+                role="Local SEO Agent",
+                task=("Write Google Business Profile suggestions for the owner to copy in by hand: a profile description "
+                      "of 250-750 characters, 4 post ideas (title + 2 sentences), 3 review-reply templates (5-star, "
+                      "mixed, negative), outlines for the missing location pages, and local keyword ideas (ideas only, "
+                      "no volumes). Use only the supplied facts; never invent awards, prices, years or addresses."),
+                inputs=llm.wrap_untrusted({"business": ctx.project_facts(), "location": city, "profile": gbp,
+                                           "missing_location_pages": (audit["location_pages"] or {}).get("missing", []),
+                                           "nap_issues": [x["issue"] for x in nap["issues"]]}),
+                schema_hint=('{"gbp_description": "...", "post_ideas": [{"title": "...", "text": "..."}], '
+                             '"review_replies": [{"type": "5-star", "text": "..."}], '
+                             '"location_page_outlines": [{"area": "...", "h1": "...", "sections": ["..."]}], '
+                             '"local_keyword_ideas": ["..."], "business_profile_checklist": ["..."]}'),
+                required={"gbp_description": str, "local_keyword_ideas": list},
+            )
+            out["gbp_description"] = out["gbp_description"][:750]
+            out["note"] = "AI-drafted suggestions. Nothing is changed on Google: review, edit and paste them yourself."
+            ctx.save_result("local_seo", "ai", out, source=llm.model_name())
+            summary["suggestions"] = True
+        return summary

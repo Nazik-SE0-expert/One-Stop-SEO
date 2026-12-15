@@ -85,7 +85,8 @@ WORKFLOW_INPUTS = {
                                "use_surfer": bool},
     "onpage_optimization": {"target": str},
     "backlink_research": {"prospects": list, "backlink_urls": list, "task": str},
-    "local_seo": {"location": str},
+    "local_seo": {"location": str, "category": str, "areas": list, "radius_km": float, "lat": float, "lng": float,
+                  "gbp": dict, "find_competitors": bool},
     "keyword_explorer": {"seed": str, "country": str, "language": str, "locations": list, "domain": str},
     "competitor_gap": {"competitors": list, "domain": str, "country": str, "language": str},
     "local_keyword_research": {"seed": str, "category": str, "city": str, "areas": list, "country": str,
@@ -157,6 +158,12 @@ def _clean_inputs(workflow: str, inputs: dict) -> dict:
                 continue
         elif typ is bool:
             v = bool(v)
+        elif typ is dict:  # flat form data (e.g. a Business Profile): short scalars and string lists only
+            if not isinstance(v, dict):
+                continue
+            v = {str(a)[:60]: (b if isinstance(b, (bool, int, float)) else
+                               [str(x)[:300] for x in b][:30] if isinstance(b, list) else str(b)[:2000])
+                 for a, b in list(v.items())[:40] if b not in (None, "", [])}
         elif typ is float:
             try:
                 v = float(v)

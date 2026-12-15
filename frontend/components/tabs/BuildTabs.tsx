@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import LocalKeywordTool from "../insights/LocalKeywordTool";
+import LocalSeoAudit from "./LocalSeoAudit";
 
 import { Fragment, useEffect, useState } from "react";
 import { AgentResult, api, Project } from "@/lib/api";
@@ -228,15 +229,7 @@ export function BacklinksTab({ project, mode = "both" }: { project: Project; mod
   );
 }
 
-type Local = { local_keyword_ideas: string[]; location_pages?: { page: string; why: string }[];
-  business_profile_checklist: string[]; citation_types?: string[]; onsite_checks?: string[] };
-
 export function LocalTab({ project }: { project: Project }) {
-  const res = useData<AgentResult<Local>[]>(`/api/projects/${project.id}/results?result_type=local_seo`);
-  const [location, setLocation] = useState("");
-  const r = res.data?.[0]?.output;
-  const list = (title: string, items?: string[]) => items?.length ? (
-    <Card title={title}><ul className="ml-5 list-disc space-y-1 text-sm">{items.map((x, i) => <li key={i}>{x}</li>)}</ul></Card>) : null;
   return (
     <div className="space-y-6">
       <div>
@@ -244,21 +237,7 @@ export function LocalTab({ project }: { project: Project }) {
         <p className="mb-4 text-sm text-slate-600">Business analysis, Google suggestions, city / area / near-me keywords, AI-search questions, competitor gaps, NLP terms and a scored final report. Click <b>+</b> to collect keywords, then check your Google Maps rankings in the <Link className="text-blue-700 hover:underline" href={`/local-grid?project=${project.id}`}>Local Rank Grid</Link>.</p>
         <LocalKeywordTool project={project} />
       </div>
-      <Card title="Local SEO analysis (Business Profile, location pages, citations)">
-        <Field label="City or area (optional)"><input className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Lahore" /></Field>
-        <div className="mt-3"><RunWorkflow projectId={project.id} workflow="local_seo" label="Analyse local SEO" inputs={() => ({ location })} onDone={res.reload} /></div>
-      </Card>
-      {r && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {list("Local keyword ideas (no volume data)", r.local_keyword_ideas)}
-          {list("Business profile checklist", r.business_profile_checklist)}
-          {r.location_pages?.length ? <Card title="Location pages"><ul className="space-y-1 text-sm">{r.location_pages.map((p, i) => <li key={i}><b>{p.page}</b>: {p.why}</li>)}</ul></Card> : null}
-          {list("Citation / directory types", r.citation_types)}
-          {list("On-site checks", r.onsite_checks)}
-          <p className="text-xs text-slate-500 md:col-span-2"><DataLabel label="ai" /> Recommendations only. Business profile data is not read from Google.</p>
-        </div>
-      )}
-      {!r && res.data && <Empty>No local analysis yet.</Empty>}
+      <LocalSeoAudit project={project} />
     </div>
   );
 }

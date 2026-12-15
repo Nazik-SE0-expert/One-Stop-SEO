@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (99 passing after M5).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (106 passing after M6).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -35,7 +35,14 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
     - Live, only with their own key: Gemini grounded search, Perplexity, ChatGPT, Claude, Grok.
     - Google AI Overviews: only with DataForSEO; otherwise "not checked", never 0%.
   - Verified live on desertelitesafaris.com: 18 answers in 15 s, 0% visible, not in the top 10 for any of the 3 questions; competitors named in 10 answers each.
-- [ ] M6 Local SEO + GBP
+- [x] **M6 Local SEO + Business Profile (2026-12-15):** `services/local_seo.py`, new page `/local-seo` (sidebar), also in the project's Local SEO tab.
+  - The crawler now stores phones (tel: links, schema, +numbers) and LocalBusiness NAP from JSON-LD.
+  - NAP consistency: phones compared by their last 9 digits, numbers glued to extra digits are folded in, addresses and names are compared, and the Business Profile is compared with the site.
+  - LocalBusiness schema field check, plus a JSON-LD generator that lists missing fields instead of inventing them.
+  - Location-page coverage: missing / thin / ok.
+  - Nearby competitors from OpenStreetMap Overpass, with listing completeness and distance. Two servers plus a retry; errors are shown as they are.
+  - GBP: "audit + suggestions" checklist over data the owner enters (not-entered items aren't scored). AI drafts a description of 750 characters or less, post ideas, review-reply templates and location-page outlines, all to copy by hand. Nothing is changed on Google.
+  - Verified live on desertelitesafaris.com (40 pages): 2 phone numbers on 39 pages, no schema address, Abu Dhabi and Hatta pages missing. OSM found 2 safari operators within 15 km on a run where the server was up; public Overpass servers are often busy (502/429).
 - [ ] M7 WordPress auto-fix
 - [ ] M8 Design Suggester
 - [ ] M9 Leads + CRM

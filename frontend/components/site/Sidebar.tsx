@@ -12,6 +12,7 @@ export const NAV_ITEMS: { href: string; label: string; icon: string }[] = [
   { href: "/login", label: "Login", icon: "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" },
   { href: "/keywords", label: "Keyword Research", icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" },
   { href: "/local-keywords", label: "Local Keyword Research", icon: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" },
+  { href: "/local-seo", label: "Local SEO & Business Profile", icon: "M3 9l1-5h16l1 5M3 9h18M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M5 12v8h14v-8M10 20v-5h4v5" },
   { href: "/competitor-analysis", label: "Competitors Analysis", icon: "M9 8a3.5 3.5 0 1 0 0-.01M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6" },
   { href: "/competitors", label: "Competitors Gap Checker", icon: "M4 19V9M10 19V5M16 19v-7M22 19H2" },
   { href: "/geo", label: "GEO / AI Research", icon: "M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z" },

@@ -101,3 +101,11 @@ def _no_live_trends(monkeypatch):
     """Tests never call Google Trends."""
     from app.services import keyword_free
     monkeypatch.setattr(keyword_free, "trends", lambda kws, cc="", timeframe="": {"status": "no_data", "series": {}})
+
+
+@pytest.fixture(autouse=True)
+def _no_live_osm(monkeypatch):
+    """Tests never call OpenStreetMap (Overpass / Nominatim)."""
+    from app.services import local_seo, rank_grid
+    monkeypatch.setattr(local_seo, "osm_competitors", lambda *a, **k: {"status": "no_data", "places": [], "source": "test"})
+    monkeypatch.setattr(rank_grid, "geocode", lambda q: [])
