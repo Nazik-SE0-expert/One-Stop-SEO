@@ -92,9 +92,45 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
     - the compose and CI files parse;
     - the `.dockerignore` files exclude `.env`.
     - Run `docker compose up --build` on a machine with Docker, and the CI runs on the first push.
-- [ ] M12 Finish (testing report, user guide, demo, report outline)
+- [x] **M12 Finish (2026-12-15):**
+  - Docs: `docs/TESTING_REPORT.md` (126 tests by module, live results, browser and security checks, what wasn't tested), `docs/USER_GUIDE.md` and `docs/REPORT_OUTLINE.md` (chapter plan mapped to repo material).
+  - Demo: `backend/scripts/create_demo.py` builds a demo project from a real public site through the API. The password comes from `DEMO_PASSWORD` or a prompt and is never stored.
+    - Verified live: project 5 (desertelitesafaris.com). Audit: 25 pages, 73 checks run, 77 issues, 143 s. GEO: 4 answers, brand mentioned in 0.
+  - README: run steps (low-memory build, Docker, demo), doc links, updated "not implemented" list and implementation facts.
+
+## COMPLETED (2026-12-15)
+All milestones M1–M12 of the RankForge / Master Project briefs are done, each with a local commit.
+
+- **Modules added in this round:**
+  - advanced site audit;
+  - Content Writer polish (any length, originality, exports, social posts);
+  - free keyword research;
+  - multi-engine AI visibility;
+  - Local SEO + Business Profile audit;
+  - WordPress auto-fix with approval and rollback;
+  - Design Suggester;
+  - Leads + CRM;
+  - PDF report, llms.txt / robots.txt generators, content calendar, bulk content;
+  - Docker Compose + CI + resumable jobs.
+- **Quality:** 126 automated tests pass. Every module was also checked live on real sites and free services, and each new page was opened in a browser with no script errors.
+- **Rules kept:**
+  - no invented numbers ("unavailable" / "not checked" instead, and every figure labelled);
+  - approval before any site, profile or message change, with rollback;
+  - free services by default, no paid dependency added;
+  - secrets in `.env` only, integration secrets encrypted;
+  - robots.txt respected, the crawler rate-limited and SSRF-guarded.
+- **Still to do by the owner:**
+  - push the local commits to GitHub (needs your OK);
+  - rotate the Groq key;
+  - run `docker compose up --build` and CI on a machine with Docker / after the push;
+  - add a DataForSEO key if real keyword volumes are wanted.
 
 ## Known issues
 - Low free RAM: the Next dev server crashes; use the production build (see above).
 - The Groq key was pasted in chat on 2026-12-11. The owner should rotate it.
 - Disk is nearly full (7.3 GB free), so no large ML models.
+- The demo site's audit reports 39 broken internal links (high). Not checked by hand: it may be a real site problem or a crawler false positive.
+- OpenStreetMap Overpass is often busy (429/502). Local competitors then show "unavailable".
+- Test data in the local database (not in git):
+  - project 4 has 5 test leads, a pending outreach approval (Hey Dental) and design, local and calendar results;
+  - account fyp-demo@example.com (random password, not saved) owns demo project 5. Both can be deleted.

@@ -40,6 +40,35 @@ npm install
 compiled Cython modules. Installing SQLAlchemy with `DISABLE_SQLALCHEMY_CEXT=1` and
 `--no-binary sqlalchemy` uses the pure-Python version, which works the same.
 
+**Low-memory PCs:** `npm run dev` can run out of memory on 8 GB machines. Use a production build instead:
+`$env:NODE_OPTIONS="--max-old-space-size=1200"; npx next build; npx next start -p 3000`.
+
+### Run with Docker (PostgreSQL)
+
+```powershell
+copy .env.example .env                  # set POSTGRES_PASSWORD
+copy backend\.env.example backend\.env   # set SECRET_KEY and any API keys
+docker compose up --build               # http://localhost:3000
+```
+
+### Demo project
+
+With the backend running, create a demo project from a real public website. The script registers an account, creates the project, runs the audit and the AI-readiness check, and waits for them to finish:
+
+```powershell
+cd backend
+.venv\Scripts\python.exe scripts\create_demo.py --url https://your-site.com --keyword "your main keyword" --country "Pakistan" --email you@example.com
+```
+
+### Documentation
+
+- [User guide](docs/USER_GUIDE.md)
+- [Testing report](docs/TESTING_REPORT.md)
+- [Report outline](docs/REPORT_OUTLINE.md)
+- [Decisions](DECISIONS.md)
+- [Progress](PROGRESS.md)
+- [Free services](docs/FREE_SERVICES.md)
+
 ### Run the tests
 
 ```powershell
@@ -210,17 +239,14 @@ Task statuses: `queued`, `running`, `awaiting_approval`, `completed`, `failed` (
 
 ## Not implemented yet (future iterations)
 
-- Scheduled tracking of AI Overview / AI-search citations over time (the content pipeline records them per run; the GEO answer test is still a model simulation)
-- Automatic plagiarism/originality checking (manual review for now)
-- FR-14 Google Search Console and Analytics (rankings, clicks, impressions); PageSpeed is implemented
+- Google Search Console and Analytics (rankings, clicks, impressions); PageSpeed is implemented
+- Google Business Profile **write** access: needs Google's API approval plus OAuth. Today the app audits the profile and drafts the text, which you paste into Google yourself.
 - JavaScript rendering of pages (the crawler reads server HTML only)
-- WordPress/CMS publishing, WhatsApp Business API sending
-- Celery + Redis (a thread pool is used instead: Redis and Docker are not installed on the development machine)
-- PostgreSQL (SQLite is used locally; set `DATABASE_URL` to a PostgreSQL URL and install `psycopg` to switch)
-- A `Reports` table: reports are generated on demand from stored results instead.
-- Scheduled (recurring) rank-grid scans and review analysis; AI-search visibility tracking across ChatGPT/Gemini/AI Overviews over time
-- PDF export (the report is HTML; use the browser's Print → Save as PDF)
-- Google Ads Keyword Planner, Google Trends, Google Places and Google Business Profile search-term data (need developer tokens / OAuth); Local Keyword Research uses Google Autocomplete and optional DataForSEO instead
+- Automatic plagiarism checking against the web (drafts are checked for phrase overlap with the competitor pages that were researched)
+- WhatsApp Business API sending
+- A Redis-backed job queue for several backend replicas (one process with resumable jobs is used; see DECISIONS.md D16)
+- Scheduled (recurring) rank-grid scans and AI-visibility tracking (each check is stored, so history builds up as you run it)
+- Google Ads Keyword Planner data (needs a developer token)
 
 ## Implementation facts for report Chapter 5.2
 
@@ -229,16 +255,17 @@ Task statuses: `queued`, `running`, `awaiting_approval`, `completed`, `failed` (
 | Frontend framework | Next.js 16.5.1, React 19.3.1, Tailwind CSS 4.3.3, TypeScript 5, Leaflet 1.9 (OpenStreetMap tiles) |
 | Backend framework | FastAPI 0.166.0 on Uvicorn 0.56.0 |
 | Programming languages | Python 3.15.2, TypeScript |
-| Database | SQLite via SQLAlchemy 2.1.10 (PostgreSQL-compatible models) |
+| Database | SQLite via SQLAlchemy 2.1.10 for development; PostgreSQL 17 via psycopg 3.3.10 in Docker Compose |
 | AI model / API | Configurable: Anthropic Messages API (default `claude-sonnet-5-5`) or OpenAI Chat Completions, called over HTTPS with httpx 0.29.0 |
-| Agent framework | Custom orchestrator (no LangGraph), thread-pool execution |
+| Agent framework | Custom orchestrator (no LangGraph), thread-pool execution, resumable after a restart |
 | SEO data provider | DataForSEO (Labs `keyword_ideas`, `keyword_suggestions`, `keyword_overview`, `ranked_keywords`, `competitors_domain`, `relevant_pages`; SERP `google/organic`, `google/autocomplete`, `google/maps`; `backlinks/backlinks/live`), optional |
 | Performance data | Google PageSpeed Insights API v5 (Lighthouse lab data + CrUX field data when available), optional |
 | Audit evaluation | 66 checks; seeded test site: precision 1.00, recall 1.00 (`tests/test_audit.py`) |
-| Automated tests | 76 pytest tests (API, workspaces and roles, a tenant-isolation sweep of every route, audit, AI paths with a fake model, orchestrator, GEO, monitoring, validation, backlink checker, content research pipeline and code checks, keyword explorer, local keyword research, competitor gap and rank grid with fake data sources, Ollama client) |
+| Automated tests | 126 pytest tests (see [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md)) |
 | Crawler tools | httpx 0.29.0, BeautifulSoup 4.15.0, lxml 6.2.1, `urllib.robotparser` |
 | Auth | JWT (PyJWT 2.15.1), bcrypt 5.1.0 password hashing |
-| Tests | pytest 9.2.0 |
+| Tests | pytest 9.2.0; GitHub Actions CI (`.github/workflows/ci.yml`) |
+| Reports / security libraries | fpdf2 2.9.0 (PDF), cryptography 51.0.1 (Fernet encryption of stored secrets) |
 | Operating system | Windows 11 Pro |
 
 Update this table if you change the stack.
