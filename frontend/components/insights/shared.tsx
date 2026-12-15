@@ -1,46 +1,43 @@
 "use client";
 
-import Link from "next/link";
 import { ReactNode, useEffect, useMemo, useState } from "react";
-import { api, Project } from "@/lib/api";
+import { api, getActiveProject, Project, setActiveProject } from "@/lib/api";
+import { RecentRuns } from "../research/Library";
 import { Empty, Shell, inputCls } from "../ui";
 
-/** Page frame for a project tool: title, project picker (remembered in the URL), then the tool. */
-export function ToolPage({ title, subtitle, icon, children }: {
-  title: string; subtitle: string; icon?: ReactNode; children: (p: Project) => ReactNode;
+/** Page frame for every module: title + one-line description, then the module (no project picker: the active
+ * site/client comes from the sidebar and is created automatically on first use), then "Recent in this module". */
+export function ToolPage({ title, subtitle, icon, module, children }: {
+  title: string; subtitle: string; icon?: ReactNode; module?: string; children: (p: Project) => ReactNode;
 }) {
-  const [projects, setProjects] = useState<Project[] | null>(null);
-  const [id, setId] = useState<number | null>(null);
+  const [project, setProject] = useState<Project | null>(null);
+  const [error, setError] = useState("");
   useEffect(() => {
-    api.get<Project[]>("/api/projects").then((ps) => {
-      setProjects(ps);
-      const wanted = Number(new URLSearchParams(window.location.search).get("project"));
-      setId(ps.find((p) => p.id === wanted)?.id ?? ps[0]?.id ?? null);
-    }).catch(() => setProjects([]));
+    (async () => {
+      const ps = await api.get<Project[]>("/api/projects");
+      const wanted = Number(new URLSearchParams(window.location.search).get("project")) || getActiveProject();
+      let p = ps.find((x) => x.id === wanted) ?? ps[0];
+      if (!p) {
+        const d = await api.post<{ id: number }>("/api/projects/default");
+        p = await api.get<Project>(`/api/projects/${d.id}`);
+      }
+      if (p.id !== getActiveProject()) setActiveProject(p.id);
+      setProject(p);
+    })().catch((e) => setError((e as Error).message));
   }, []);
-  const project = projects?.find((p) => p.id === id) ?? null;
   return (
     <Shell>
-      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-        <div className="flex items-center gap-3">
-          {icon && <div className="grid h-11 w-11 place-items-center rounded-xl bg-gradient-to-br from-violet-600 to-sky-500 text-white shadow">{icon}</div>}
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-            <p className="text-sm text-slate-600">{subtitle}</p>
-          </div>
+      <header className="mb-6 flex items-center gap-3 anim-in">
+        {icon && <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-violet-600 to-sky-500 text-white shadow-lg shadow-violet-500/20">{icon}</div>}
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">{title}</h1>
+          <p className="text-sm text-slate-600">{subtitle}</p>
         </div>
-        {projects && projects.length > 0 && (
-          <label className="flex items-center gap-2 text-sm text-slate-600">Project
-            <select className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm" value={id ?? ""} onChange={(e) => {
-              setId(Number(e.target.value));
-              history.replaceState(null, "", `${window.location.pathname}?project=${e.target.value}`);
-            }}>{projects.map((p) => <option key={p.id} value={p.id}>{p.project_name}</option>)}</select>
-          </label>
-        )}
-      </div>
-      {projects === null ? <p className="text-sm text-slate-500">Loading...</p>
-        : projects.length === 0 ? <Empty>Create a project first: tools use its website, country and business details. <Link className="font-medium text-blue-700" href="/projects/new">New project →</Link></Empty>
-        : project && <div key={project.id}>{children(project)}</div>}
+      </header>
+      {error ? <Empty>Could not load: {error}</Empty>
+        : !project ? <div className="space-y-3"><div className="skeleton h-40" /><div className="skeleton h-24" /></div>
+          : <div key={project.id} className="anim-page">{children(project)}</div>}
+      {project && module && <RecentRuns module={module} />}
     </Shell>
   );
 }

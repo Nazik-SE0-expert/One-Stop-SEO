@@ -29,9 +29,16 @@ def _m2_personal_orgs(engine: Engine, db: Session) -> None:
     db.commit()
 
 
+def _m3_task_library_columns(engine: Engine, db: Session) -> None:
+    _add_column(engine, "tasks", "title", "VARCHAR(300) DEFAULT ''")
+    _add_column(engine, "tasks", "kept", "BOOLEAN DEFAULT FALSE")
+    _add_column(engine, "tasks", "progress", "JSON")
+
+
 MIGRATIONS = [
     (1, "projects.org_id column", _m1_project_org_column),
     (2, "personal organisation per user + project back-fill", _m2_personal_orgs),
+    (3, "tasks.title / kept / progress (Research Library, checkpoints)", _m3_task_library_columns),
 ]
 
 

@@ -36,7 +36,7 @@ function Copy({ text }: { text: string }) {
   return <button className="text-xs text-blue-700" onClick={() => navigator.clipboard.writeText(text)}>Copy</button>;
 }
 
-export default function LocalSeoAudit({ project }: { project: Project }) {
+export default function LocalSeoAudit({ project, mode = "local" }: { project: Project; mode?: "local" | "gbp" }) {
   const base = `/api/projects/${project.id}/results?result_type=`;
   const audit = useData<AgentResult<Audit>[]>(base + "local_seo_audit");
   const gbpRes = useData<AgentResult<Gbp>[]>(base + "gbp_audit");
@@ -48,7 +48,7 @@ export default function LocalSeoAudit({ project }: { project: Project }) {
   const [radius, setRadius] = useState(5);
   const [findComp, setFindComp] = useState(true);
   const [gbp, setGbp] = useState<Record<string, string>>({});
-  const [showGbp, setShowGbp] = useState(false);
+  const [showGbp, setShowGbp] = useState(mode === "gbp");
   const reload = () => { audit.reload(); gbpRes.reload(); comp.reload(); sugg.reload(); };
   const a = audit.data?.[0];
   const g = gbpRes.data?.[0]?.output;
@@ -62,7 +62,7 @@ export default function LocalSeoAudit({ project }: { project: Project }) {
 
   return (
     <div className="space-y-4">
-      <Card title="Local SEO audit (NAP, schema, location pages, nearby competitors, Business Profile)">
+      <Card title={mode === "gbp" ? "Business Profile audit (public / entered details)" : "Local SEO research (NAP, schema, location pages, nearby competitors)"}>
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="City or area"><input className={inputCls} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="e.g. Lahore" /></Field>
           <Field label="Business category" hint="Used to find nearby competitors on OpenStreetMap."><input className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. bakery" /></Field>

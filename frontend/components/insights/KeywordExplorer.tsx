@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useMemo, useState } from "react";
-import { AgentResult, Project } from "@/lib/api";
+import { AgentResult, Project, keywordFrom } from "@/lib/api";
 import { Button, Card, DataLabel, Empty, ErrorText, Field, inputCls } from "../ui";
 import { RunWorkflow, fmtDate, lines, useData } from "../tabs/common";
 import {
@@ -60,7 +60,7 @@ type Selected = ReturnType<typeof useSelected>;
 export default function KeywordExplorer({ project, variant = "full" }: { project: Project; variant?: "full" | "local" }) {
   const results = useData<AgentResult<Explorer>[]>(`/api/projects/${project.id}/results?result_type=keyword_explorer`);
   const [pick, setPick] = useState<number | null>(null);
-  const [seed, setSeed] = useState(project.main_keyword || "");
+  const [seed, setSeed] = useState(keywordFrom(project.main_keyword));
   const [country, setCountry] = useState(project.target_country || "");
   const [language, setLanguage] = useState("English");
   const [cities, setCities] = useState("");

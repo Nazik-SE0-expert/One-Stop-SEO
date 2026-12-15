@@ -70,6 +70,9 @@ class TaskOut(ORM):
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+    title: str = ""
+    kept: bool = False
+    progress: dict | None = None
 
 
 class ApprovalOut(ORM):

@@ -20,7 +20,7 @@ from ..db import SessionLocal
 from ..models import Approval, Project, Task
 from ..services import llm
 from .backlinks import BacklinkResearchAgent
-from .base import AgentContext, AgentSkipped
+from .base import LIVE_PROGRESS, RUN_OVERRIDES, AgentContext, AgentSkipped, ProjectView
 from .content_pipeline import ContentAnalystAgent, ContentResearchAgent, ContentWriterAgent
 from .geo import GEOAgent
 from .wordpress_fix import WordPressFixAgent
@@ -154,7 +154,7 @@ RULES = [  # (pattern, workflow) checked in order; used when no AI model is conf
 
 
 def _clean_inputs(workflow: str, inputs: dict) -> dict:
-    allowed = WORKFLOW_INPUTS.get(workflow, {})
+    allowed = {**{k: str for k in RUN_OVERRIDES}, **WORKFLOW_INPUTS.get(workflow, {})}
     out = {}
     for k, typ in allowed.items():
         v = inputs.get(k)
@@ -355,7 +355,9 @@ def run_workflow(task_id: int) -> None:
         # Resuming after a restart: steps that already completed are not run again; their summaries are restored.
         done = {s.agent_name: s for s in db.scalars(select(Task).where(Task.parent_id == wf.id,
                                                                        Task.status == "completed"))}
-        for agent in steps:
+        for n, agent in enumerate(steps, 1):
+            wf.progress = {"stage": agent.name, "step": n, "steps": len(steps), "updated_at": _now().isoformat()}
+            db.commit()
             prev = done.get(agent.name)
             if prev is not None:
                 if not (prev.error or "").startswith("Skipped"):
@@ -366,7 +368,7 @@ def run_workflow(task_id: int) -> None:
                         status="running", started_at=_now(), input={})
             db.add(step)
             db.commit()
-            ctx = AgentContext(db=db, project=project, workflow_task=wf, step_task=step, inputs=wf.input,
+            ctx = AgentContext(db=db, project=ProjectView(project, wf.input), workflow_task=wf, step_task=step, inputs=wf.input,
                                shared=shared)
             try:
                 summary = agent.run(ctx)
@@ -397,9 +399,13 @@ def run_workflow(task_id: int) -> None:
         else:
             wf.status = "completed"
         wf.finished_at = _now()
+        wf.progress = {"stage": "finished", "step": len(steps), "steps": len(steps), "completed": completed,
+                       "failed": failures, "updated_at": _now().isoformat()}
         db.commit()
+        LIVE_PROGRESS.pop(task_id, None)
     except Exception as e:  # noqa: BLE001
         db.rollback()
+        LIVE_PROGRESS.pop(task_id, None)
         wf = db.get(Task, task_id)
         if wf:
             wf.status, wf.error, wf.finished_at = "failed", f"Orchestrator error: {e}", _now()

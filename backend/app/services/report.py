@@ -183,10 +183,14 @@ def _intro(project: Project) -> tuple[str, str, str]:
 
 
 def build_report(db, project: Project) -> str:
-    e = html.escape
     title, meta, legend = _intro(project)
+    return render_html(title, meta, legend, sections(db, project))
+
+
+def render_html(title: str, meta: str, legend: str, secs: list[dict]) -> str:
+    e = html.escape
     parts = [f"<h1>{e(title)}</h1>", f"<p class='m'>{e(meta)}</p>", f"<p class='m'>{e(legend)}</p>"]
-    for s in sections(db, project):
+    for s in secs:
         badge = f' <span class="b b-{s["label"]}">{LABELS.get(s["label"], s["label"])}</span>' if s["label"] else ""
         parts.append(f"<h2>{e(s['title'])}{badge}</h2>")
         for blk in s["blocks"]:
@@ -205,7 +209,7 @@ padding:.35rem .5rem;text-align:left;vertical-align:top}th{background:#f1f5f9}.m
 .b{font-size:.7rem;padding:.1rem .4rem;border-radius:4px;font-weight:600;white-space:nowrap}.b-measured{background:#dcfce7;color:#166534}
 .b-provider{background:#dbeafe;color:#1e40af}.b-ai{background:#f3e8ff;color:#6b21a8}.b-heuristic{background:#fef3c7;color:#92400e}
 .b-user{background:#e5e7eb;color:#374151}@media print{body{margin:0}}"""
-    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>Report - {e(project.project_name)}</title>"
+    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>{e(title)}</title>"
             f"<style>{css}</style></head><body>{''.join(parts)}</body></html>")
 
 
@@ -222,6 +226,11 @@ def _latin(text: str) -> str:
 
 
 def build_pdf(db, project: Project) -> bytes:
+    title, meta, legend = _intro(project)
+    return render_pdf(title, meta, legend, sections(db, project))
+
+
+def render_pdf(title: str, meta: str, legend: str, secs: list[dict]) -> bytes:
     from fpdf import FPDF
     from fpdf.fonts import FontFace
     pdf = FPDF(format="A4")
@@ -232,7 +241,6 @@ def build_pdf(db, project: Project) -> bytes:
         pdf.add_font("Body", "", path)
         font, clean = "Body", (lambda t: str(t))
     pdf.add_page()
-    title, meta, legend = _intro(project)
     pdf.set_font(font, size=18)
     pdf.multi_cell(0, 9, clean(title), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font(font, size=9)
@@ -240,7 +248,7 @@ def build_pdf(db, project: Project) -> bytes:
     pdf.multi_cell(0, 5, clean(meta), new_x="LMARGIN", new_y="NEXT")
     pdf.multi_cell(0, 5, clean(legend), new_x="LMARGIN", new_y="NEXT")
     pdf.set_text_color(31, 41, 55)
-    for s in sections(db, project):
+    for s in secs:
         pdf.ln(4)
         pdf.set_font(font, size=14)
         pdf.multi_cell(0, 7, clean(s["title"]), new_x="LMARGIN", new_y="NEXT")

@@ -77,6 +77,7 @@ export function clearSession() {
   localStorage.removeItem("token");
   localStorage.removeItem("user");
   localStorage.removeItem("org");
+  localStorage.removeItem("project");
 }
 
 /** The workspace (organisation) the user is working in; none = their own first workspace. */
@@ -90,6 +91,27 @@ export function setOrg(id: number | null) {
   if (id) localStorage.setItem("org", String(id));
   else localStorage.removeItem("org");
 }
+
+/** The project (site / client) module pages work on. Kept in the browser; the server creates one on first use. */
+export function getActiveProject(): number | null {
+  if (typeof window === "undefined") return null;
+  const v = Number(localStorage.getItem("project"));
+  return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+export function setActiveProject(id: number | null) {
+  if (id) localStorage.setItem("project", String(id));
+  else localStorage.removeItem("project");
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("active-project"));
+}
+
+export type LibraryItem = {
+  id: number; project_id: number; project_name: string; module: string; task_type: string; title: string; auto_title: boolean;
+  target: string; location: string; status: string; error: string; kept: boolean; created_at: string; started_at: string | null;
+  finished_at: string | null; updated_at: string; results: number; result_types: string[];
+  progress: { stage: string; step: number; steps: number; updated_at: string; completed?: number; failed?: string[] } | null;
+  live: { stage: string; done: number; total: number; at: string } | null;
+};
 
 export type Org = { id: number; name: string; role: "owner" | "admin" | "member" | "client_viewer"; members: number; projects: number; created_at: string };
 export type Member = { user_id: number; name: string; email: string; role: Org["role"]; since: string };
@@ -148,3 +170,9 @@ export const api = {
     return (await request("/api/auth/login", { method: "POST", body: form })).json();
   },
 };
+
+/** A keyword typed as a URL slug ("group-desert-safari-dubai") becomes words ("group desert safari dubai"). */
+export function keywordFrom(text: string | null | undefined): string {
+  const t = (text || "").trim();
+  return /^[^\s]+[-_][^\s]+$/.test(t) ? t.replace(/[-_]+/g, " ") : t;
+}

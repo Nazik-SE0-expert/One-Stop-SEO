@@ -50,3 +50,27 @@ body {
   color: var(--foreground);
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
+
+/* ---- app-wide motion (subtle; all disabled for prefers-reduced-motion) ---- */
+@keyframes fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fade-only { from { opacity: 0; } to { opacity: 1; } }
+.anim-page { animation: fade-only .35s ease-out both; }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+@keyframes pulse-ring { 0% { box-shadow: 0 0 0 0 rgba(139, 92, 246, .45); } 100% { box-shadow: 0 0 0 10px rgba(139, 92, 246, 0); } }
+@keyframes drift { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(3%, -4%) scale(1.06); } }
+.anim-in { animation: fade-up .45s cubic-bezier(.2, .7, .2, 1) both; }
+.anim-in-1 { animation-delay: .05s; } .anim-in-2 { animation-delay: .1s; } .anim-in-3 { animation-delay: .15s; }
+.skeleton { position: relative; overflow: hidden; background: #e2e8f0; border-radius: .5rem; }
+.skeleton::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .6), transparent); animation: shimmer 1.3s infinite; }
+.running-dot { animation: pulse-ring 1.4s ease-out infinite; }
+.card-lift { transition: transform .2s ease, box-shadow .2s ease; }
+.card-lift:hover { transform: translateY(-2px) perspective(800px) rotateX(1deg); box-shadow: 0 12px 28px -12px rgba(15, 23, 42, .25); }
+.app-bg { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.app-bg::before, .app-bg::after { content: ""; position: absolute; width: 55vw; height: 55vw; border-radius: 9999px; filter: blur(80px); opacity: .35; animation: drift 24s ease-in-out infinite; }
+.app-bg::before { top: -20vw; right: -15vw; background: radial-gradient(circle, #c4b5fd, transparent 65%); }
+.app-bg::after { bottom: -25vw; left: 5vw; background: radial-gradient(circle, #bae6fd, transparent 65%); animation-delay: -12s; }
+@media (prefers-reduced-motion: reduce) {
+  .anim-in, .anim-page, .skeleton::after, .running-dot, .app-bg::before, .app-bg::after { animation: none; }
+  .card-lift:hover { transform: none; }
+}

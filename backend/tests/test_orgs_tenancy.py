@@ -112,7 +112,7 @@ def test_migration_moves_old_projects_into_personal_orgs(tmp_path):
         c.execute(text("INSERT INTO projects (id, user_id, project_name) VALUES (7, 1, 'Legacy')"))
     from app.db import Base
     Base.metadata.create_all(bind=eng)  # what startup does: new tables only
-    assert run_migrations(eng) == [1, 2]
+    assert run_migrations(eng) == [1, 2, 3]
     assert run_migrations(eng) == []  # idempotent
     with eng.begin() as c:
         org_id = c.execute(text("SELECT org_id FROM projects WHERE id = 7")).scalar()

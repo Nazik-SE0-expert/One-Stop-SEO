@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ReactNode, useMemo, useState } from "react";
-import { AgentResult, Project } from "@/lib/api";
+import { AgentResult, Project, keywordFrom } from "@/lib/api";
 import { Card, DataLabel, Empty, ErrorText, Field, inputCls } from "../ui";
 import { RunWorkflow, fmtDate, lines, useData } from "../tabs/common";
 import { Chip, Gauge, IntentIcon, Kpi, SearchBox, downloadCsv, kdColor, oppColor, shortNum } from "./shared";
@@ -63,7 +63,7 @@ type Sel = ReturnType<typeof useSelected>;
 export default function LocalKeywordTool({ project }: { project: Project }) {
   const results = useData<AgentResult<Result>[]>(`/api/projects/${project.id}/results?result_type=local_keyword_research`);
   const [category, setCategory] = useState(project.niche || "");
-  const [seed, setSeed] = useState(project.main_keyword || "");
+  const [seed, setSeed] = useState(keywordFrom(project.main_keyword));
   const [city, setCity] = useState("");
   const [areas, setAreas] = useState("");
   const [country, setCountry] = useState(project.target_country || "");

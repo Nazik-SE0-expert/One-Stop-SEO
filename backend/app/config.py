@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     allow_private_crawl: bool = False
     # After a restart, continue interrupted workflows from their last completed step (once per job).
     resume_interrupted_jobs: bool = True
+    # Chrome/Chromium for rendered design analysis (found automatically when installed in the usual place).
+    chrome_path: str = ""
+    # Google OAuth client (free, from the user's own Google Cloud project) for Search Console + Business Profile.
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_redirect_uri: str = "http://localhost:8000/api/google/callback"
     access_token_minutes: int = 60 * 24
     cors_origins: str = "http://localhost:3000"
 

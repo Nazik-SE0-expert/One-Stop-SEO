@@ -25,7 +25,7 @@ from sqlalchemy import select
 from ..config import settings
 from ..models import AgentResult, Approval, Task
 from ..services import content_checks, internal_links, llm, local_keywords as lk, research_sources as rs, surfer
-from .base import Agent, AgentContext, AgentSkipped
+from .base import LIVE_PROGRESS, Agent, AgentContext, AgentSkipped
 
 STOP = content_checks.STOP | {"guide", "complete", "ultimate", "2024", "2025", "2026", "tips", "everything",
                               "need", "know", "introduction", "conclusion"}
@@ -420,11 +420,11 @@ class ContentResearchAgent(Agent):
 
 
 # Live progress of running content jobs, keyed by workflow id (kept in memory; shown on the Content Writing page).
-PROGRESS: dict[int, dict] = {}
+PROGRESS = LIVE_PROGRESS  # shared with every agent (base.AgentContext.progress)
 
 
 def set_progress(ctx: AgentContext, stage: str, done: int = 0, total: int = 0) -> None:
-    PROGRESS[ctx.workflow_task.id] = {"stage": stage, "done": done, "total": total, "at": _now()}
+    ctx.progress(stage, done, total)
 
 
 def _site_pages(project_id: int, website: str) -> dict:

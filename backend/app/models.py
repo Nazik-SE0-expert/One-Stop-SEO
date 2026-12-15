@@ -85,6 +85,11 @@ class Task(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Research Library: a user-chosen name and "kept" mark (runs are never deleted automatically).
+    title: Mapped[str] = mapped_column(String(300), default="")
+    kept: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Last checkpoint of a workflow: {"stage", "step", "steps", "updated_at"} (persisted; survives restarts).
+    progress: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class AgentResult(Base):
