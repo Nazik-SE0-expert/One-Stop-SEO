@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api, Project } from "@/lib/api";
 import { Empty, Shell, inputCls } from "@/components/ui";
 import { ContentTab } from "@/components/tabs/BuildTabs";
+import { ContentPlanner } from "@/components/tabs/Extras";
 
 
 /** Content Studio: content creation for any project, one click from the header. */
@@ -40,7 +41,7 @@ export default function ContentStudio() {
       </div>
       {projects === null ? <p className="text-sm text-slate-500">Loading...</p>
         : projects.length === 0 ? <Empty>Create a project first: content uses its business facts. <Link className="text-blue-700" href="/projects/new">New project</Link></Empty>
-        : project && <ContentTab key={project.id} project={project} />}
+        : project && <div className="space-y-4"><ContentTab key={project.id} project={project} /><ContentPlanner key={`plan-${project.id}`} project={project} /></div>}
     </Shell>
   );
 }

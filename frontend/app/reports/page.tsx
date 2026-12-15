@@ -43,6 +43,16 @@ function Reports({ project }: { project: Project }) {
       window.open(URL.createObjectURL(new Blob([html], { type: "text/html" })), "_blank");
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not build the report"); }
   };
+  const downloadPdf = async () => {
+    setErr("");
+    try {
+      const blob = await api.blob(`/api/projects/${project.id}/report.pdf`);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${project.project_name.replace(/\W+/g, "-")}-seo-report.pdf`;
+      a.click();
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not build the PDF"); }
+  };
   const downloadReport = async () => {
     setErr("");
     try {
@@ -76,8 +86,8 @@ function Reports({ project }: { project: Project }) {
         <Kpi label="Provider data" value={all.filter((r) => r.data_label === "provider").length} tone="blue" />
         <Kpi label="Last updated" value={latest ? <span className="text-base">{fmtDate(latest.created_at)}</span> : null} />
       </div>
-      <Card title="Full project report" actions={<><Button onClick={openReport}>Open printable report</Button><Button variant="secondary" onClick={downloadReport}>Download HTML</Button></>}>
-        <p className="text-sm text-slate-600">Every result for <b>{project.project_name}</b> with its data label, source and date. Use your browser&apos;s <i>Print → Save as PDF</i> for a PDF.</p>
+      <Card title="Full project report" actions={<><Button onClick={openReport}>Open printable report</Button><Button variant="secondary" onClick={downloadReport}>Download HTML</Button><Button variant="secondary" onClick={downloadPdf}>Download PDF</Button></>}>
+        <p className="text-sm text-slate-600">Every result for <b>{project.project_name}</b> with its data label, source and date. The PDF holds the same sections and labels.</p>
         <ErrorText error={err} />
       </Card>
       <Card title="All results" actions={<><SearchBox value={q} onChange={setQ} placeholder="Search results..." />

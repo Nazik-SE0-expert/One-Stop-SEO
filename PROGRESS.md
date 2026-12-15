@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (118 passing after M9).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (122 passing after M10).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -68,7 +68,13 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
   - Outreach: AI writes from audit findings only (no exaggeration, includes an opt-out line). It becomes a `send_outreach` Approval; it is sent once via SMTP only if configured and the lead has an e-mail (otherwise manual_required); "do not contact" is re-checked at send time. E-mails come only from OSM or the user; no scraping.
   - Overpass now tries three public mirrors and reports their HTML error pages readably.
   - Verified live: 5 dental clinics in Dubai in 110 s. 3 audited, 1 blocked our checker (403), 1 timed out; both shown as "not checked". The draft e-mail for a clinic with no failed checks claimed no problems.
-- [ ] M10 Reports + extras
+- [x] **M10 Reports + extras (2026-12-15):** `services/report.py` (refactored), `services/generators.py`, `routers/extras.py`.
+  - PDF report (fpdf2) built from the same structured sections as the HTML report, so both always match. New sections: AI visibility rates, Local SEO, Business Profile, Leads. Uses a Unicode TTF when available, otherwise Latin-1 text. Verified: 4-page PDF for the demo project.
+  - llms.txt generator (llmstxt.org proposal) from the crawled indexable pages, on the GEO page.
+  - robots.txt generator: AI search and AI training bots chosen separately (Bingbot is never blocked). WordPress-aware. Shows current vs proposed; nothing is changed on the site.
+  - Content calendar from Keyword Explorer clusters. Topics with an existing page (title/H1 has every word, plurals matched) are skipped. Order: provider volume, otherwise cluster size, with the basis shown per item. CSV + ICS export.
+  - Bulk content: up to 20 keywords queued as normal research-and-write workflows, run one at a time on a dedicated single-thread executor. Each draft still needs approval.
+  - Backlink opportunities and competitor analysis already existed before this brief (Backlinks Suggestion, Backlink Checker, Competitors Analysis, Gap Checker) and were left as they were.
 - [ ] M11 Deployment (Docker Compose, CI)
 - [ ] M12 Finish (testing report, user guide, demo, report outline)
 
