@@ -152,14 +152,125 @@ export function ValidationReport({ projectId }: { projectId: number }) {
 type GeoCheck = { id: string; label: string; passed: boolean | null; evidence: string; fix: string; weight: number };
 type GeoReadiness = { readiness_score: number | null; score_note: string; checks: GeoCheck[]; recommendations: string[];
   crawler_access: { bot: string; purpose: string; allowed: boolean }[]; llms_txt_found: boolean; robots_txt_found: boolean };
+type VisRun = { engine: string; question: string; run: number; status: string; model?: string; answer?: string; error?: string;
+  mentioned?: boolean; cited?: boolean; visible?: boolean; position?: number | null; competitors?: string[]; cited_domains?: string[] };
+type VisGroup = { answers: number; visible: number; mentioned: number; cited: number; rate: number | null; consistency?: string };
+type VisEngine = { name: string; kind: string; note?: string; available: boolean; reason: string; selected?: boolean };
 type GeoVisibility = { model: string; mention_rate: number | null; mentions: number; answered: number; note: string; tested_at: string;
-  questions: { question: string; answer?: string; brand_mentioned?: boolean; domain_mentioned?: boolean; competitors_mentioned?: string[]; brands_mentioned?: string[]; error?: string }[] };
+  visibility_rate?: number | null; citation_rate?: number | null; avg_position?: number | null; answers?: number; failed?: number;
+  runs_per_question?: number; method?: string; by_engine?: Record<string, VisGroup>; by_question?: Record<string, VisGroup>;
+  engines?: Record<string, VisEngine>; share_of_voice?: { name: string; answers: number; share: number | null }[];
+  top_cited_domains?: { domain: string; answers: number }[]; serp_presence?: Record<string, number | null>; runs?: VisRun[];
+  why_not_visible?: { severity: string; reason: string; fix: string; questions?: string[] }[];
+  questions: ({ question: string; answer?: string; brand_mentioned?: boolean; domain_mentioned?: boolean; competitors_mentioned?: string[]; brands_mentioned?: string[]; error?: string } | string)[] };
+type VisOverview = { engines: Record<string, VisEngine>; max_runs: number; max_questions: number;
+  history: { tested_at: string; visibility_rate: number | null; answers: number | null; runs_per_question: number; by_engine: Record<string, number | null> }[] };
+
+const rateTone = (r: number | null | undefined) => r == null ? "text-slate-400" : r >= 50 ? "text-green-700" : r > 0 ? "text-amber-700" : "text-red-700";
+
+function VisibilityResult({ v, overview }: { v: AgentResult<GeoVisibility>; overview?: VisOverview | null }) {
+  const o = v.output;
+  const [open, setOpen] = useState<string | null>(null);
+  if (!o.by_engine) {  // result stored before multi-run checks
+    return <Card title={<span>AI answer test <DataLabel label="ai" /></span>}>
+      <p className="text-sm">Mentioned in <b>{o.mentions}</b> of {o.answered} answers{o.mention_rate != null && <> ({o.mention_rate}%)</>} · {fmtDate(o.tested_at)}</p>
+      <p className="mt-1 text-xs text-amber-700">{o.note} Run the check again for rates over repeated runs.</p></Card>;
+  }
+  const engines = o.engines ?? {};
+  const runs = o.runs ?? [];
+  const hist = overview?.history ?? [];
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-4">
+        {[["Visibility rate", o.visibility_rate, "named or cited"], ["Mention rate", o.mention_rate, "brand named in the answer"],
+          ["Citation rate", o.citation_rate, "your domain among the sources"]].map(([l, val, hint]) => (
+          <Card key={l as string}><p className="text-xs text-slate-500">{l as string} <DataLabel label="ai" /></p>
+            <p className={`text-3xl font-bold ${rateTone(val as number | null)}`}>{val == null ? "n/a" : `${val}%`}</p>
+            <p className="text-xs text-slate-400">{hint as string}</p></Card>
+        ))}
+        <Card><p className="text-xs text-slate-500">Answers checked</p><p className="text-3xl font-bold">{o.answers}</p>
+          <p className="text-xs text-slate-400">{o.questions.length} questions × {o.runs_per_question} runs{o.failed ? ` · ${o.failed} failed` : ""}
+            {o.avg_position != null && ` · avg. position ${o.avg_position}`}</p></Card>
+      </div>
+      <p className="text-xs text-amber-700">{o.method} {o.note}</p>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card title="By engine">
+          <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Engine</th><th>Rate</th><th>Named</th><th>Cited</th><th>Answers</th></tr></thead>
+            <tbody>{Object.entries(engines).map(([id, e]) => {
+              const g = o.by_engine?.[id];
+              return <tr key={id} className="border-t border-slate-100 align-top">
+                <td className="py-1.5 pr-2">{e.name} <span className="text-xs text-slate-400">{e.kind === "simulation" ? "simulated" : "live"}</span></td>
+                {g ? <><td className={`font-semibold ${rateTone(g.rate)}`}>{g.rate ?? "n/a"}%</td><td>{g.mentioned}</td><td>{g.cited}</td><td>{g.answers}</td></>
+                  : <td colSpan={4} className="text-xs text-slate-400">not checked{!e.available ? `: ${e.reason}` : e.selected === false ? " (not selected)" : ""}</td>}
+              </tr>;
+            })}</tbody></table>
+        </Card>
+        <Card title="Why you may not be visible">
+          {o.why_not_visible?.length ? <ul className="space-y-2 text-sm">{o.why_not_visible.map((w, i) => (
+            <li key={i}><Pill value={w.severity} /> {w.reason}<p className="text-xs text-slate-500">Fix: {w.fix}</p>
+              {w.questions && <p className="text-xs text-slate-400">{w.questions.join(" · ")}</p>}</li>))}</ul>
+            : <p className="text-sm text-green-700">No blocking reasons found in the measured data.</p>}
+        </Card>
+      </div>
+
+      <Card title="By question">
+        <table className="w-full text-sm"><thead><tr className="text-left text-xs text-slate-500"><th className="py-1">Question</th><th>Rate</th><th>Result across runs</th><th>Your search position</th><th /></tr></thead>
+          <tbody>{Object.entries(o.by_question ?? {}).map(([q, g]) => (
+            <tr key={q} className="border-t border-slate-100 align-top">
+              <td className="py-1.5 pr-2">{q}
+                {open === q && <ul className="mt-2 space-y-2">{runs.filter((r) => r.question === q).map((r, i) => (
+                  <li key={i} className="rounded border border-slate-200 p-2 text-xs">
+                    <div className="mb-1 flex flex-wrap gap-2"><b>{engines[r.engine]?.name ?? r.engine}</b> run {r.run}
+                      <Pill value={r.status !== "ok" ? r.status : r.visible ? "pass" : "fail"} />
+                      {r.competitors?.length ? <span className="text-slate-500">competitors: {r.competitors.join(", ")}</span> : null}</div>
+                    {r.error ? <p className="text-red-700">{r.error}</p> : <p className="whitespace-pre-wrap text-slate-700">{r.answer}</p>}
+                    {r.cited_domains?.length ? <p className="mt-1 text-slate-400">Sources: {r.cited_domains.join(", ")}</p> : null}
+                  </li>))}</ul>}
+              </td>
+              <td className={`font-semibold ${rateTone(g.rate)}`}>{g.rate ?? "n/a"}%</td>
+              <td><Pill value={g.consistency ?? ""} /> <span className="text-xs text-slate-400">{g.visible}/{g.answers}</span></td>
+              <td className="text-xs">{o.serp_presence && q in o.serp_presence ? (o.serp_presence[q] ? `#${o.serp_presence[q]} on DuckDuckGo` : "not in top 10") : "–"}</td>
+              <td><button className="text-xs text-blue-700" onClick={() => setOpen(open === q ? null : q)}>{open === q ? "Hide answers" : "Show answers"}</button></td>
+            </tr>))}</tbody></table>
+      </Card>
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card title="Share of voice">
+          {o.share_of_voice?.length ? <ul className="space-y-1 text-sm">{o.share_of_voice.map((s) => (
+            <li key={s.name}><div className="flex justify-between"><span className={s.name === "You" ? "font-semibold" : ""}>{s.name}</span><span>{s.share}% · {s.answers}</span></div>
+              <div className="h-1.5 rounded bg-slate-100"><div className={`h-1.5 rounded ${s.name === "You" ? "bg-violet-500" : "bg-slate-400"}`} style={{ width: `${s.share ?? 0}%` }} /></div></li>))}</ul>
+            : <p className="text-sm text-slate-500">Nobody tracked was named. Add competitors to compare.</p>}
+          <p className="mt-2 text-xs text-slate-400">Answers naming you vs each competitor you track.</p>
+        </Card>
+        <Card title="Most cited sources">
+          {o.top_cited_domains?.length ? <ul className="text-sm">{o.top_cited_domains.map((d) => (
+            <li key={d.domain} className="flex justify-between border-b border-slate-100 py-0.5"><span>{d.domain}</span><span className="text-slate-500">{d.answers}</span></li>))}</ul>
+            : <p className="text-sm text-slate-500">No sources were cited.</p>}
+        </Card>
+        <Card title="History">
+          {hist.length > 1 ? <div className="flex h-28 items-end gap-1">{hist.slice(-12).map((h, i) => (
+            <div key={i} className="flex flex-1 flex-col items-center" title={`${fmtDate(h.tested_at)}: ${h.visibility_rate ?? "n/a"}% of ${h.answers ?? "?"} answers`}>
+              <span className="text-[10px] text-slate-500">{h.visibility_rate ?? "–"}</span>
+              <div className="w-full rounded-t bg-violet-400" style={{ height: `${Math.max(2, h.visibility_rate ?? 0) * 0.8}px` }} /></div>))}</div>
+            : <p className="text-sm text-slate-500">Run the check again later to see the trend.</p>}
+          <p className="mt-2 text-xs text-slate-400">Visibility rate per check · latest {fmtDate(o.tested_at)}</p>
+        </Card>
+      </div>
+    </div>
+  );
+}
 
 export function GeoTab({ project }: { project: Project }) {
   const ready = useData<AgentResult<GeoReadiness>[]>(`/api/projects/${project.id}/results?result_type=geo_readiness`);
   const vis = useData<AgentResult<GeoVisibility>[]>(`/api/projects/${project.id}/results?result_type=geo_visibility`);
+  const overview = useData<VisOverview>(`/api/projects/${project.id}/ai-visibility`);
   const [prompts, setPrompts] = useState("");
-  const [open, setOpen] = useState<number | null>(null);
+  const [rivals, setRivals] = useState("");
+  const [runs, setRuns] = useState(3);
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const engines = overview.data?.engines ?? {};
+  const chosen = picked ?? Object.keys(engines).filter((e) => engines[e].available);
   const r = ready.data?.[0]?.output;
   const v = vis.data?.[0];
   return (
@@ -171,10 +282,30 @@ export function GeoTab({ project }: { project: Project }) {
               <textarea className={inputCls} rows={3} value={prompts} onChange={(e) => setPrompts(e.target.value)}
                 placeholder={`Best ${project.niche || "service"} in ${project.target_country || "my city"}?`} />
             </Field>
+            <div className="mt-3 grid gap-3 md:grid-cols-2">
+              <Field label="Competitor domains to compare (optional)" hint="One per line. Competitors saved in this project are added automatically.">
+                <textarea className={inputCls} rows={2} value={rivals} onChange={(e) => setRivals(e.target.value)} placeholder="competitor.com" />
+              </Field>
+              <Field label="Runs per question" hint="AI answers change between runs, so each question is asked several times and a rate is shown.">
+                <select className={inputCls} value={runs} onChange={(e) => setRuns(Number(e.target.value))}>
+                  {Array.from({ length: overview.data?.max_runs ?? 5 }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+                </select>
+              </Field>
+            </div>
+            <div className="mt-3">
+              <p className="mb-1 text-sm font-medium">Engines</p>
+              <div className="grid gap-1 sm:grid-cols-2">{Object.entries(engines).map(([id, e]) => (
+                <label key={id} className={`flex items-start gap-2 text-sm ${e.available ? "" : "text-slate-400"}`} title={e.note || e.reason}>
+                  <input type="checkbox" className="mt-1" disabled={!e.available} checked={e.available && chosen.includes(id)}
+                    onChange={(ev) => setPicked(ev.target.checked ? [...chosen, id] : chosen.filter((x) => x !== id))} />
+                  <span>{e.name} <span className="text-xs">{e.kind === "simulation" ? "(simulated, free)" : e.available ? "(live)" : `(not checked: ${e.reason})`}</span></span>
+                </label>))}</div>
+            </div>
             <div className="mt-3"><RunWorkflow projectId={project.id} workflow="geo_analysis" label="Run GEO analysis"
-              inputs={() => ({ prompts: lines(prompts) })} onDone={() => { ready.reload(); vis.reload(); }} /></div>
-            <p className="mt-2 text-xs text-slate-500">Readiness is measured from your robots.txt and pages. The AI answer test asks your configured AI model and checks whether it names you.
-              It is a simulation, not live tracking of Google AI Overviews, ChatGPT or Perplexity.</p>
+              inputs={() => ({ prompts: lines(prompts), runs, engines: chosen, competitors: lines(rivals) })}
+              onDone={() => { ready.reload(); vis.reload(); overview.reload(); }} /></div>
+            <p className="mt-2 text-xs text-slate-500">Readiness is measured from your robots.txt and pages. Simulated engines use the free AI model (alone, or reading free DuckDuckGo results);
+              they are not live Google AI Overviews, ChatGPT or Perplexity results. Live engines need their own API key.</p>
           </>
         )}
       </Card>
@@ -206,27 +337,8 @@ export function GeoTab({ project }: { project: Project }) {
           </div>
         </div>
       )}
-      {v ? (
-        <Card title={<span>AI answer test <DataLabel label="ai" /></span>}>
-          <p className="text-sm">Mentioned in <b>{v.output.mentions}</b> of {v.output.answered} answers
-            {v.output.mention_rate != null && <> (<b>{v.output.mention_rate}%</b>)</>} · model {v.output.model} · {fmtDate(v.output.tested_at)}</p>
-          <p className="mt-1 text-xs text-amber-700">{v.output.note}</p>
-          {(vis.data?.length ?? 0) > 1 && (
-            <p className="mt-2 text-xs text-slate-500">History: {vis.data!.slice().reverse().map((x) => `${x.output.mention_rate ?? "n/a"}%`).join(" → ")}</p>
-          )}
-          <ul className="mt-3 space-y-2">{v.output.questions.map((q, i) => (
-            <li key={i} className="rounded border border-slate-200 p-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <Pill value={q.error ? "failed" : q.brand_mentioned || q.domain_mentioned ? "pass" : "fail"} /> <b>{q.question}</b>
-                {!q.error && <button className="text-xs text-blue-700" onClick={() => setOpen(open === i ? null : i)}>{open === i ? "Hide answer" : "Show answer"}</button>}
-              </div>
-              {q.competitors_mentioned && q.competitors_mentioned.length > 0 && <p className="text-xs text-slate-500">Competitors named: {q.competitors_mentioned.join(", ")}</p>}
-              {open === i && <p className="mt-2 whitespace-pre-wrap text-xs text-slate-700">{q.answer}</p>}
-              {q.error && <p className="text-xs text-red-700">{q.error}</p>}
-            </li>
-          ))}</ul>
-        </Card>
-      ) : r && <Empty>No AI answer test yet. It runs when an AI model is configured in backend/.env.</Empty>}
+      {v ? <VisibilityResult v={v} overview={overview.data} />
+        : r && <Empty>No AI answer test yet. It runs when an AI model is configured in backend/.env.</Empty>}
     </div>
   );
 }

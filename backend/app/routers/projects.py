@@ -16,7 +16,7 @@ from ..schemas import (ApprovalOut, ContactIn, ContentDraftIn, ContactOut, Decis
                        ProjectOut, ScheduleIn, TaskOut, WorkflowIn)
 from ..services.issue_guide import guide
 from ..security import current_org_id, get_current_user, get_owned_project, log_action, resolve_org
-from ..services import content_checks, content_export, execution, llm, rank_grid, research_sources
+from ..services import ai_visibility, content_checks, content_export, execution, llm, rank_grid, research_sources
 from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, category_of
 from ..services.report import build_report
 from ..services.site_render import export_zip, render_page
@@ -283,6 +283,24 @@ def get_audit(project_id: int, user: User = Depends(get_current_user), db: Sessi
                    "word_count": p.data.get("word_count"), "response_ms": p.data.get("response_ms"),
                    "crawled_at": p.crawled_at} for p in pages],
     }
+
+
+@router.get("/projects/{project_id}/ai-visibility")
+def ai_visibility_overview(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Engines that can be checked now, and the visibility history (one point per check, oldest first)."""
+    get_owned_project(project_id, user, db)
+    rows = db.scalars(select(AgentResult).where(AgentResult.project_id == project_id,
+                                                AgentResult.result_type == "geo_visibility")
+                      .order_by(AgentResult.id.asc())).all()
+    history = []
+    for r in rows:
+        o = r.output or {}
+        history.append({"tested_at": o.get("tested_at") or r.created_at.isoformat(),
+                        "visibility_rate": o.get("visibility_rate", o.get("mention_rate")),
+                        "answers": o.get("answers", o.get("answered")), "runs_per_question": o.get("runs_per_question", 1),
+                        "by_engine": {e: g.get("rate") for e, g in (o.get("by_engine") or {}).items()}})
+    return {"engines": ai_visibility.engine_status(), "max_runs": ai_visibility.MAX_RUNS,
+            "max_questions": ai_visibility.MAX_PROMPTS, "history": history}
 
 
 @router.get("/projects/{project_id}/audit/export.csv")

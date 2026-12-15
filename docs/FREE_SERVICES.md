@@ -7,7 +7,7 @@ Status as of 2026-12-15. Quotas change, so **check the provider's page before re
 | Service | Used for | Free? | Limits (approx.) | Billing info required? | Auth | Commercial-use notes | Fallback if unavailable |
 |---|---|---|---|---|---|---|---|
 | Groq API | Default AI writer | Free tier | Per model, measured: 8,000 tokens/min, 1,000 requests/day (gpt-oss-120b) | No | API key | Free-tier terms apply; paid tiers exist | Next provider in the chain |
-| Google Gemini API | Writer / visibility runs | Free tier | Per-model requests/min and requests/day | No | API key | Free-tier prompts may be used by Google to improve products, so don't send private data | Next provider |
+| Google Gemini API (incl. Grounding with Google Search) | Writer / live AI visibility engine | Free tier | Per-model requests/min and requests/day | No | API key | Free-tier prompts may be used by Google to improve products, so don't send private data | Next provider |
 | OpenRouter `:free` models | Writer / visibility runs | Free models | Low daily cap without credits | No | API key | Per model licence | Next provider |
 | Cerebras API | Writer | Free tier | Per-minute and per-day token caps | No | API key | Free-tier terms | Next provider |
 | Ollama (local) | Offline writer | Free, open source | Your hardware (about 4 tokens/s here) | No | None | Model licence (e.g. Llama, Qwen, Gemma) | — (last resort) |
@@ -20,7 +20,7 @@ Status as of 2026-12-15. Quotas change, so **check the provider's page before re
 | Google Search Console API | Clicks, impressions, CTR, position, cannibalisation evidence | Free | Per-site and per-minute quotas | No | OAuth (owner's Google account) | Site owner's own data | Title/H1/content similarity only, labelled |
 | Google Analytics 4 Data API | Sessions, conversions | Free | Token-based quotas per property | No | OAuth | Owner's own data | "Not connected" |
 | Bing Webmaster API | Bing performance | Free | Daily quota | No | API key from Bing Webmaster Tools (verified site) | Owner's own data | "Not connected" |
-| Google Trends (pytrends) | Interest over time | Unofficial, free | Rate-limited, breaks often | No | None | Unofficial scraper of a public site | "Trends unavailable" |
+| Google Trends (public web endpoints, httpx; pytrends not used, D12) | Monthly relative interest | Unofficial, free | Rate-limited (HTTP 429), can change without notice | No | None | Unofficial use of a public site | "Trends unavailable" |
 | OpenStreetMap Overpass API | Local competitors, leads | Free | Fair use (about 10k requests/day and size limits on public instances) | No | None | ODbL: attribution required | Nominatim search, CSV import |
 | Nominatim | Geocoding | Free | Max 1 request/s, no bulk use | No | None (send a user agent) | ODbL attribution | Manual coordinates |
 | Google Places API (New) | Better local data (optional) | Free monthly usage caps per SKU | Caps per SKU | **Yes**: a Google Cloud billing account is needed | API key | Google Maps Platform terms (storage limits) | OSM Overpass |

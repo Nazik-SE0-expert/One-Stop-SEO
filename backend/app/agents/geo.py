@@ -16,7 +16,7 @@ import httpx
 from sqlalchemy import select
 
 from ..models import Competitor, CrawledPage, Keyword
-from ..services import llm
+from ..services import ai_visibility, llm
 from ..services.crawler import Crawler, normalize_url
 from .base import Agent, AgentContext, AgentSkipped
 
@@ -172,53 +172,30 @@ class GEOAgent(Agent):
         summary = {"readiness_score": score, "checks_failed": sum(1 for c in checks if c["passed"] is False)}
 
         if ctx.inputs.get("probe", True) and llm.settings.llm_enabled:
-            summary.update(self._probe(ctx))
+            summary.update(self._probe(ctx, report))
         elif ctx.inputs.get("probe", True):
             summary["ai_answer_test"] = "skipped: no AI model configured"
         return summary
 
-    def _probe(self, ctx: AgentContext) -> dict:
+    def _probe(self, ctx: AgentContext, readiness_report: dict | None = None) -> dict:
         p = ctx.project
         given = [q.strip() for q in (ctx.inputs.get("prompts") or []) if q.strip()]
         kws = ctx.db.scalars(select(Keyword.phrase).where(Keyword.project_id == p.id).limit(10)).all()
-        prompts = given[:10] or default_prompts(p, list(kws))
+        prompts = given[:ai_visibility.MAX_PROMPTS] or default_prompts(p, list(kws))
         if not prompts:
             return {"ai_answer_test": "skipped: add a niche, services or test questions"}
-        domain = urlparse(normalize_url(p.website_url)).netloc.lower().removeprefix("www.")
-        competitors = [c.domain.lower().removeprefix("www.") for c in
-                       ctx.db.scalars(select(Competitor).where(Competitor.project_id == p.id)).all()]
-        rows = []
-        for q in prompts:
-            try:
-                out = llm.complete_json(
-                    role="AI answer simulation",
-                    task=("Answer the question inside the data as a general-purpose AI assistant would answer a "
-                          "consumer, using your own general knowledge (for this task only, you may use knowledge "
-                          "beyond the input). If you would recommend specific businesses or websites, name them. "
-                          "If you do not know specific ones, say so plainly. Do not make up businesses."),
-                    inputs=llm.wrap_untrusted({"question": q}),
-                    schema_hint='{"answer": "...", "brands_mentioned": ["..."], "websites_mentioned": ["..."]}',
-                    required={"answer": str},
-                    max_tokens=1500,
-                )
-            except (llm.LLMOutputInvalid, RuntimeError) as e:
-                rows.append({"question": q, "error": str(e)[:200]})
-                continue
-            brands = [str(b) for b in out.get("brands_mentioned") or [] if b]
-            sites = [str(s) for s in out.get("websites_mentioned") or [] if s]
-            text = " ".join([out["answer"], *brands, *sites])
-            rows.append({
-                "question": q, "answer": out["answer"][:1500], "brands_mentioned": brands[:15],
-                "brand_mentioned": _mentioned(p.business_name, text), "domain_mentioned": _mentioned(domain, text),
-                "competitors_mentioned": [c for c in competitors if _mentioned(c, text)],
-            })
-        answered = [r for r in rows if "error" not in r]
-        hits = sum(1 for r in answered if r["brand_mentioned"] or r["domain_mentioned"])
-        result = {"model": llm.model_name(), "questions": rows,
-                  "mention_rate": round(100 * hits / len(answered)) if answered else None,
-                  "mentions": hits, "answered": len(answered),
-                  "note": ("Simulation: answers come from one AI model's own knowledge, without live web search. "
-                           "This is not a measurement of Google AI Overviews, ChatGPT search or Perplexity results."),
-                  "tested_at": datetime.now(timezone.utc).isoformat()}
+        domain = ai_visibility.domain_of(p.website_url)
+        competitors = list(dict.fromkeys(
+            ai_visibility.domain_of(c.domain) for c in
+            ctx.db.scalars(select(Competitor).where(Competitor.project_id == p.id)).all() if c.domain))[:15]
+        competitors += [ai_visibility.domain_of(d) for d in ctx.inputs.get("competitors") or [] if d]
+        result = ai_visibility.run_check(
+            prompts, p.business_name or "", domain, list(dict.fromkeys(c for c in competitors if c)),
+            engines=ctx.inputs.get("engines") or [], runs=ctx.inputs.get("runs") or 3,
+            country=p.target_country or "", language="English", readiness=readiness_report)
+        result["model"] = llm.model_name()
+        result["mentions"], result["answered"] = result["visible_answers"], result["answers"]
+        result["mention_rate"] = result["visibility_rate"]  # older readers (strategy, report) use this key
         ctx.save_result("geo_visibility", "ai", result, source=llm.model_name())
-        return {"ai_mention_rate": result["mention_rate"], "questions_tested": len(answered)}
+        return {"ai_visibility_rate": result["visibility_rate"], "answers": result["answers"],
+                "questions_tested": len(result["questions"])}

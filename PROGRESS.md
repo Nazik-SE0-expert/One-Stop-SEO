@@ -5,7 +5,7 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
 ## Current state (2026-12-15)
 - **Runs locally:** backend `http://127.0.0.1:8000` (start with `start.ps1`, or uvicorn); frontend `http://localhost:3000`.
   - On this low-RAM PC use `npx next build` then `npx next start -p 3000`. Dev mode runs out of memory once Chrome is open.
-- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (92 passing after M4).
+- **Tests:** `backend/.venv/Scripts/python -m pytest` in `backend/` (99 passing after M5).
 - **Git:** the project folder tracks `origin/main` (GitHub Nazik-SE0-expert/One-Stop-SEO). Commits are local; push after the owner's OK.
 
 ## Milestones
@@ -26,7 +26,15 @@ Read [PLAN.md](PLAN.md) first. This file records what is done, what is next and 
   - Explorer free mode now uses these, so without a paid key there are real suggestions instead of only AI ideas. UI: free-sources banner, "est." KD badge with evidence tooltip, trend source label.
   - Verified live: "desert safari dubai" (UAE) gave 347 keywords from 54 queries (0 failed) and 8 KD estimates in 39 s. Trends works but is sometimes rate-limited (429).
   - 92 tests pass.
-- [ ] M5 AI Visibility Checker
+- [x] **M5 AI Visibility Checker (2026-12-15):** `services/ai_visibility.py`, GEO tab.
+  - Each question is asked N times (1–5) per engine and reported as rates: visibility (named or cited), mention and citation rates, average position, and per-question consistency (always / sometimes / never).
+  - Also shown: share of voice vs competitors (hyphen/spacing variants matched), most-cited domains, and "why not visible" reasons built from measured data only (robots.txt AI bots, DuckDuckGo top-10 presence, readiness checks, competitor share).
+  - History endpoint `GET /projects/{id}/ai-visibility`.
+  - Engines:
+    - Free: model knowledge, and AI + DuckDuckGo results (both labelled simulated).
+    - Live, only with their own key: Gemini grounded search, Perplexity, ChatGPT, Claude, Grok.
+    - Google AI Overviews: only with DataForSEO; otherwise "not checked", never 0%.
+  - Verified live on desertelitesafaris.com: 18 answers in 15 s, 0% visible, not in the top 10 for any of the 3 questions; competitors named in 10 answers each.
 - [ ] M6 Local SEO + GBP
 - [ ] M7 WordPress auto-fix
 - [ ] M8 Design Suggester

@@ -130,9 +130,11 @@ def test_geo_answer_test_measures_brand_mentions(fake_llm, monkeypatch):
         json.dumps({"answer": "I don't know specific bakeries there.", "brands_mentioned": []}),
     ]
     ctx = AgentContext(db=db, project=project, workflow_task=wf, step_task=wf,
-                       inputs={"prompts": ["Best bakery in Lahore?", "Custom cakes near me?"]})
+                       inputs={"prompts": ["Best bakery in Lahore?", "Custom cakes near me?"], "runs": 1,
+                               "engines": ["model_knowledge"]})
+    project.business_name = "Sweet Crumbs"
     out = GEOAgent()._probe(ctx)
-    assert out == {"ai_mention_rate": 50, "questions_tested": 2}
+    assert out == {"ai_visibility_rate": 50, "answers": 2, "questions_tested": 2}
     result = db.query(AgentResult).filter_by(project_id=pid, result_type="geo_visibility").one()
     assert result.data_label == "ai" and "not a measurement" in result.output["note"]
     db.close()

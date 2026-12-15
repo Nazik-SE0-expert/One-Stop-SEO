@@ -91,7 +91,7 @@ WORKFLOW_INPUTS = {
     "local_keyword_research": {"seed": str, "category": str, "city": str, "areas": list, "country": str,
                                "website": str, "competitors": list, "mode": str},
     "rank_grid": {"keyword": str, "business_name": str, "lat": float, "lng": float, "size": int, "radius_km": float},
-    "geo_analysis": {"prompts": list},
+    "geo_analysis": {"prompts": list, "runs": int, "engines": list, "competitors": list},
     "monitoring": {},
     "email_campaign": {"objective": str, "audience": str},
     "whatsapp_campaign": {"objective": str, "audience": str},
