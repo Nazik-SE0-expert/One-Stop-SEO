@@ -89,7 +89,7 @@ WORKFLOW_INPUTS = {
                                "rewrite_text": str, "rewrite_url": str, "brief_only": bool, "city": str,
                                "author": str, "author_credentials": str, "experience_notes": str,
                                "address": str, "phone": str, "intent": str, "website": str, "writer": str,
-                               "use_surfer": bool},
+                               "use_surfer": bool, "reuse_research_from": int, "outline": "outline"},
     "onpage_optimization": {"target": str},
     "backlink_research": {"prospects": list, "backlink_urls": list, "task": str},
     "local_seo": {"location": str, "category": str, "areas": list, "radius_km": float, "lat": float, "lng": float,
@@ -164,11 +164,22 @@ def _clean_inputs(workflow: str, inputs: dict) -> dict:
             v = [str(x).strip()[:300] for x in (v if isinstance(v, list) else re.split(r"[\n,]", str(v))) if str(x).strip()][:20]
         elif typ is int:
             try:
-                v = max(100, min(6000, int(v))) if k.endswith("_words") else max(1, min(500, int(v)))
+                v = (max(100, min(50000, int(v))) if k.endswith("_words")  # no fixed length limit; 50k guards runaway jobs
+                     else int(v) if k.endswith("_from") or k.endswith("_id") else max(1, min(500, int(v))))
             except (TypeError, ValueError):
                 continue
         elif typ is bool:
             v = bool(v)
+        elif typ == "outline":  # the reviewed outline: {"h1", "sections": [{"h2", "h3": [..]}], "faq": [..]}
+            if not isinstance(v, dict):
+                continue
+            secs = [{"h2": str(x.get("h2", "")).strip()[:200],
+                     "h3": [str(y).strip()[:200] for y in (x.get("h3") or []) if str(y).strip()][:6]}
+                    for x in (v.get("sections") or [])[:60] if isinstance(x, dict) and str(x.get("h2", "")).strip()]
+            if not secs:
+                continue
+            v = {"h1": str(v.get("h1") or "").strip()[:200], "sections": secs,
+                 "faq": [str(q).strip()[:300] for q in (v.get("faq") or []) if str(q).strip()][:15]}
         elif typ is dict:  # flat form data (e.g. a Business Profile): short scalars and string lists only
             if not isinstance(v, dict):
                 continue
@@ -238,7 +249,7 @@ def plan_request(project: Project, request: str) -> dict:
     method, explanation, steps = "rules", "", []
     if llm.settings.llm_enabled:
         try:
-            catalog = {k: {"label": v["label"], "inputs": {n: t.__name__ for n, t in WORKFLOW_INPUTS[k].items()}}
+            catalog = {k: {"label": v["label"], "inputs": {n: getattr(t, "__name__", str(t)) for n, t in WORKFLOW_INPUTS[k].items()}}
                        for k, v in WORKFLOWS.items()}
             out = llm.complete_json(
                 role="Main AI Orchestrator",

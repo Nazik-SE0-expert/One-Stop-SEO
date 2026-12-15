@@ -524,8 +524,79 @@ export function ResearchView({ projectId }: { projectId: number }) {
             <AnalysisView a={analysis.output.analysis} />
           </Collapsible>
         )}
+        {analysis && <OutlineReview key={analysis.id} taskId={analysis.task_id} rec={analysis.output.analysis.recommended_outline}
+          questions={(o.faqs ?? []).map((f) => f.question)} />}
       </div>
     </Card>
+  );
+}
+
+type Sec = { h2: string; h3: string[] };
+function seedOutline(rec: unknown): { h1: string; sections: Sec[]; faq: string[] } {
+  const r = (rec && typeof rec === "object" ? rec : {}) as { h1?: string; h2?: unknown; h3?: unknown; faq?: unknown };
+  const h2 = Array.isArray(r.h2) ? r.h2.map(String) : [];
+  const h3 = r.h3 && typeof r.h3 === "object" && !Array.isArray(r.h3) ? r.h3 as Record<string, unknown> : {};
+  return { h1: String(r.h1 ?? ""), faq: Array.isArray(r.faq) ? r.faq.map(String) : [],
+    sections: h2.map((h) => ({ h2: h, h3: Array.isArray(h3[h]) ? (h3[h] as unknown[]).map(String) : [] })) };
+}
+
+/** Brief review: edit the researched outline, then write the article from it, reusing this run's research. */
+function OutlineReview({ taskId, rec, questions }: { taskId: number; rec: unknown; questions: string[] }) {
+  const [o, setO] = useState(() => seedOutline(rec));
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const setSec = (i: number, v: Partial<Sec>) => setO({ ...o, sections: o.sections.map((x, j) => (j === i ? { ...x, ...v } : x)) });
+  const move = (i: number, d: number) => {
+    const s = [...o.sections]; const j = i + d; if (j < 0 || j >= s.length) return;
+    [s[i], s[j]] = [s[j], s[i]]; setO({ ...o, sections: s });
+  };
+  const unused = questions.filter((q) => !o.faq.includes(q) && !o.sections.some((x) => x.h2 === q || x.h3.includes(q))).slice(0, 12);
+  async function write() {
+    setBusy(true); setErr(""); setMsg("");
+    try {
+      const t = await api.post<{ id: number }>("/api/content/write-from-outline", { task_id: taskId,
+        outline: { h1: o.h1, faq: o.faq.filter((q) => q.trim()), sections: o.sections.filter((x) => x.h2.trim()).map((x) => ({ h2: x.h2, h3: x.h3.filter((y) => y.trim()) })) } });
+      setMsg(`Writing started (run #${t.id}). It uses this research, so no new search is made. Follow it under Generating.`);
+    } catch (e) { setErr(e instanceof Error ? e.message : "Could not start"); }
+    setBusy(false);
+  }
+  return (
+    <Collapsible defaultOpen title={<>Review the outline, then write <span className="text-xs font-normal text-slate-500">edit, reorder, add or remove sections</span></>}>
+      <div className="space-y-2">
+        <Field label="H1"><input className={inputCls} value={o.h1} onChange={(e) => setO({ ...o, h1: e.target.value })} /></Field>
+        {o.sections.map((x, i) => (
+          <div key={i} className="rounded-lg border border-slate-200 p-2">
+            <div className="flex items-center gap-1">
+              <span className="w-8 text-xs font-bold text-slate-400">H2</span>
+              <input className={`${inputCls} font-medium`} value={x.h2} onChange={(e) => setSec(i, { h2: e.target.value })} />
+              <button title="Move up" onClick={() => move(i, -1)} className="px-1.5 text-slate-500 hover:text-slate-900">↑</button>
+              <button title="Move down" onClick={() => move(i, 1)} className="px-1.5 text-slate-500 hover:text-slate-900">↓</button>
+              <button title="Remove section" onClick={() => setO({ ...o, sections: o.sections.filter((_, j) => j !== i) })} className="px-1.5 text-red-500 hover:text-red-700">×</button>
+            </div>
+            {x.h3.map((y, k) => (
+              <div key={k} className="mt-1 flex items-center gap-1 pl-8">
+                <span className="w-8 text-xs text-slate-400">H3</span>
+                <input className={`${inputCls} text-sm`} value={y} onChange={(e) => setSec(i, { h3: x.h3.map((z, m) => (m === k ? e.target.value : z)) })} />
+                <button onClick={() => setSec(i, { h3: x.h3.filter((_, m) => m !== k) })} className="px-1.5 text-red-500">×</button>
+              </div>))}
+            <button onClick={() => setSec(i, { h3: [...x.h3, ""] })} className="mt-1 pl-16 text-xs text-violet-700 hover:underline">+ H3</button>
+          </div>))}
+        <button onClick={() => setO({ ...o, sections: [...o.sections, { h2: "", h3: [] }] })} className="text-sm font-medium text-violet-700 hover:underline">+ Add H2 section</button>
+        <div><div className="mb-1 text-sm font-semibold">FAQ questions</div>
+          {o.faq.map((q, i) => <div key={i} className="mb-1 flex gap-1">
+            <input className={`${inputCls} text-sm`} value={q} onChange={(e) => setO({ ...o, faq: o.faq.map((z, j) => (j === i ? e.target.value : z)) })} />
+            <button onClick={() => setO({ ...o, faq: o.faq.filter((_, j) => j !== i) })} className="px-1.5 text-red-500">×</button></div>)}
+          {unused.length > 0 && <div className="mt-1 text-xs text-slate-500">Questions searchers ask that the outline does not use yet (click to add to the FAQ):
+            <div className="mt-1 flex flex-wrap gap-1">{unused.map((q) => <button key={q} onClick={() => setO({ ...o, faq: [...o.faq, q] })}
+              className="rounded-full border border-slate-300 px-2 py-0.5 text-slate-700 hover:bg-slate-50">+ {q}</button>)}</div></div>}
+        </div>
+        <ErrorText error={err} />
+        {msg && <p className="rounded bg-green-50 p-2 text-sm text-green-800">{msg}</p>}
+        <Button onClick={write} disabled={busy || !o.sections.some((x) => x.h2.trim())}>{busy ? "Starting..." : "Write the article from this outline"}</Button>
+        <p className="text-xs text-slate-500">Uses the same writer, length and tone as this research run. The writer follows these headings in this order.</p>
+      </div>
+    </Collapsible>
   );
 }
 
@@ -684,10 +755,10 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
     try { await api.post(`/api/approvals/${a.id}/decision`, { decision }); onChange(); }
     catch (e) { setError(e instanceof Error ? e.message : "Failed"); }
   }
-  async function download(format: "html" | "md" | "docx") {
+  async function download(format: "html" | "md" | "docx" | "pdf") {
     setError("");
     try {
-      const b = await api.blob(`/api/approvals/${a.id}/export?format=${format}`);
+      const b = await api.blob(format === "pdf" ? `/api/approvals/${a.id}/export.pdf` : `/api/approvals/${a.id}/export?format=${format}`);
       const el = document.createElement("a");
       el.href = URL.createObjectURL(b);
       el.download = `${(d.h1 || a.target).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "article"}.${format}`;
@@ -743,11 +814,15 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
               {pending && <Button variant="secondary" onClick={() => decide("rejected")}>Reject</Button>}
               <Button variant="secondary" onClick={() => navigator.clipboard.writeText(markdown)}>Copy as Markdown</Button>
               <span className="ml-auto flex items-center gap-1 text-xs text-slate-500">Download:
-                {(["html", "md", "docx"] as const).map((f) => (
+                {(["pdf", "docx", "html", "md"] as const).map((f) => (
                   <button key={f} disabled={dirty} title={dirty ? "Save your edits first" : undefined}
                     className="rounded-md border border-slate-300 bg-white px-2 py-1 text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-                    onClick={() => download(f)}>{{ html: "HTML", md: "Markdown", docx: "Word" }[f]}</button>))}</span>
+                    onClick={() => download(f)}>{{ pdf: "PDF", html: "HTML", md: "Markdown", docx: "Word" }[f]}</button>))}</span>
             </div>
+            <a href={`/content/editor?approval=${a.id}`}
+              className="flex items-center justify-between rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-900 hover:bg-violet-100">
+              <span><b>Open the optimisation editor</b>: live Content Score against the top pages, term ranges, questions,
+                entities, competitor exclusion, internal links, versions and Auto-Optimize.</span><span aria-hidden>→</span></a>
             <SocialPanel approvalId={a.id} initial={(a.payload as { social?: Social }).social} />
             {pending && dirty && <p className="text-xs text-slate-500">Save your edits first; the checks run again on every save.</p>}
           </div>

@@ -8,7 +8,7 @@ A module is marked **verified** only after it was run with a real input in the b
 |---|---|---|
 | Audit (PROJECT_AUDIT.md) | done | Code read, 126 tests, browser sweep of 19 pages as two users |
 | R1 Foundations | **done** | Browser: a brand-new user opens Keyword Research, Content Writer, Website Audit and Design with no project form. The Library shows 62 real past runs; the Open view shows a run's saved document; no page errors. 4 new backend tests. |
-| R2 Content Writer | to do | |
+| R2 Content Writer | **done** | Browser, real draft ("group desert safari dubai", 5 readable top pages): live score 73 vs competitor average 45; excluding a competitor recalculates terms and target, re-including restores them; cutting the text drops the score to 33. Outline review shows the real 9-section outline. No page errors, desktop and mobile. 134 backend tests (5 new). |
 | R3 Keyword Research | to do | |
 | R4 Website Audit + WordPress | to do | |
 | R5 Design Suggester | to do | |
@@ -33,3 +33,41 @@ A module is marked **verified** only after it was run with a real input in the b
   - Keyword Research pre-filled the seed with a URL slug ("group-desert-safari-dubai"), which is now turned into words.
   - The library pop-up was off-screen: the page animation used a transform, now opacity only, and the pop-up renders in a portal.
 - **Google Business Profile** has its own page (the existing checklist audit for now; Google sign-in comes in R7).
+
+## R2 details (2026-12-15)
+- **Competitor NLP (measured, free):**
+  - Every content run reads the top pages' text and finds 1-3-word phrases that at least 30% of them use (minimum 2 pages).
+  - Phrases never cross punctuation.
+  - Each phrase gets a usage range: the 25th-75th percentile of uses per page, scaled to the target length.
+  - Also measured: structure benchmarks (words, H2, H3, lists, tables) and recurring names (heuristic).
+  - Recurring names are linked to Wikidata where they match.
+  - Pages with under 150 words of extracted text are not used and are shown as such with the reason.
+- **Optimisation editor** (`/content/editor?approval=ID`, opened from every draft card):
+  - **Editing:** a Markdown editor with a toolbar, title tag and meta fields.
+  - **Live scoring:** a score panel re-scored 0.7 s after typing stops (about 70 ms per check).
+  - **Content Score** = 60% SEO part + 40% AI-search part. Every check shows its weight, value and how it is measured.
+  - **Competitor comparison:** the same score is computed for each competitor page, giving a competitor average and a target of average + 5.
+  - **Tabs:**
+    - Terms: colour legend; click a term to find it in the text.
+    - Entities.
+    - Structure against the top pages' ranges.
+    - Questions: real searcher questions, insertable as H3.
+    - Topics.
+    - Competitors: untick to exclude; the choice is saved.
+    - Internal links: insert at the cursor.
+    - Alerts: over-use, keyword stuffing, repeated sentences and openings.
+  - **Saving:** Save keeps the previous text as a version (last 20); versions can be restored.
+  - **Export:** PDF, Word, HTML or Markdown.
+  - **Auto-Optimize** (needs a free AI key) writes short additions for missing terms, questions and entities, using only facts in the crawled pages. It inserts them under existing headings and saves a version first.
+- **Brief → outline review → write:**
+  - Under "Research and outline review" the researched outline can be edited: H1, H2/H3 add, rename, reorder and remove, and FAQ questions, with unused searcher questions offered as one-click additions.
+  - "Write the article from this outline" starts a new run with the same settings. It reuses the reviewed research (no new search or crawl), and the writer follows the outline exactly (`POST /api/content/write-from-outline`).
+- **Draft cards:** PDF download added; link to the optimisation editor.
+- **Bugs fixed:**
+  - A competitor exclusion was saved only on a cache miss, so returning to an earlier set was lost.
+  - The AI plan catalogue crashed on the new structured input type.
+- **Not verified live:** Auto-Optimize and "write from outline" ran only in automated tests (with a stubbed model / no model), not with a live AI run in the browser, so no extra drafts were created in the project.
+- **Limits:**
+  - The score is this project's own measure, not Google's.
+  - No spaCy: entities are heuristic (capitalised names on 2+ pages), not a trained NER model (D4).
+  - Pages that block fetching or render with JavaScript cannot be read.

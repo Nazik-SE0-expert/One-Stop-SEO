@@ -24,7 +24,7 @@ from sqlalchemy import select
 
 from ..config import settings
 from ..models import AgentResult, Approval, Task
-from ..services import content_checks, internal_links, llm, local_keywords as lk, research_sources as rs, surfer
+from ..services import content_editor, content_checks, internal_links, llm, local_keywords as lk, research_sources as rs, surfer
 from .base import LIVE_PROGRESS, Agent, AgentContext, AgentSkipped
 
 STOP = content_checks.STOP | {"guide", "complete", "ultimate", "2024", "2025", "2026", "tips", "everything",
@@ -263,6 +263,9 @@ class ContentResearchAgent(Agent):
                    "with its model, date and raw data.")
 
     def run(self, ctx: AgentContext) -> dict:
+        reuse = (ctx.inputs or {}).get("reuse_research_from")
+        if reuse:
+            return reuse_research(ctx, int(reuse))
         set_progress(ctx, "Researching: search results, top pages, questions and your site")
         prm = _params(ctx)
         kw, country, lang = prm["keyword"], prm["country"], prm["language"]
@@ -405,6 +408,19 @@ class ContentResearchAgent(Agent):
                        "search_intent": "heuristic", "entities": "provider (Google NL)", "related_terms":
                        "provider", "faqs": "provider / measured"},
         }
+        # Competitor term analysis (our free "content editor" engine): measured from the crawled top pages.
+        set_progress(ctx, f"Analysing terms and entities on {len(ok_pages)} competitor pages")
+        texts = content_editor.readable_texts({p["url"]: p.get("text", "") for p in ok_pages})
+        i_ = ctx.inputs or {}
+        tw = (int(i_.get("min_words") or 0) + int(i_.get("max_words") or i_.get("min_words") or 0)) // 2
+        nlp_terms = content_editor.competitor_terms(texts, kw, tw or 0)
+        research["nlp"] = {"terms": nlp_terms, "entities": content_editor.entities(texts, kw, lang),
+                           "structure": content_editor.structure_benchmarks(top_pages),
+                           "pages_analysed": len(texts), "pages_found": len(pages)}
+        research["related_terms"] = ([{"term": t["term"], "source": f"Top pages ({t['pages']} of {t['of']} use it)",
+                                       "label": "measured", "min": t["min"], "max": t["max"]}
+                                      for t in nlp_terms["terms"][:30]] + research["related_terms"])[:150]
+        research["labels"]["nlp"] = "measured (terms, structure) / heuristic + Wikidata (entities)"
         saved = ctx.save_result("content_research", "provider", research, source="See sources_status")
         # Raw responses kept separately so the research JSON stays readable.
         raw = {k: {"provider": r["provider"], "model": r["model"], "retrieved_at": r["retrieved_at"],
@@ -489,6 +505,27 @@ def research_for_prompt(research: dict, raw_text: dict | None = None, excerpt: i
             "entities": research.get("entities"), "related_terms": research.get("related_terms")}
 
 
+def reuse_research(ctx: AgentContext, task_id: int) -> dict:
+    """Writing from a reviewed outline: copy the earlier run's research and analysis (same project only) instead
+    of searching and crawling again. The copies point back to the run they came from."""
+    src = ctx.db.get(Task, task_id)
+    if src and src.parent_id:  # a step id was given: use its workflow
+        task_id, src = src.parent_id, ctx.db.get(Task, src.parent_id)
+    if not src or src.project_id != ctx.project.id:
+        raise AgentSkipped("The research to reuse was not found in this project.")
+    ids = list(ctx.db.scalars(select(Task.id).where(Task.parent_id == task_id)).all()) + [task_id]
+    copied = []
+    for rtype in ("content_research", "content_research_raw", "research_analysis"):
+        r = ctx.db.scalars(select(AgentResult).where(AgentResult.task_id.in_(ids), AgentResult.result_type == rtype)
+                           .order_by(AgentResult.id.desc())).first()
+        if r:
+            ctx.save_result(rtype, r.data_label, r.output, source=f"reused from research run #{task_id} ({r.source})"[:500])
+            copied.append(rtype)
+    if "content_research" not in copied:
+        raise AgentSkipped(f"Run #{task_id} has no saved research to reuse.")
+    return {"reused_from": task_id, "copied": copied}
+
+
 class ContentAnalystAgent(Agent):
     name = "Content Analyst Agent"
     description = ("Reads only the collected research and produces search intent, a direct answer, why sources are "
@@ -503,6 +540,8 @@ class ContentAnalystAgent(Agent):
         res = _latest(ctx, "content_research")
         if not res:
             raise AgentSkipped("No research was collected in this workflow.")
+        if (ctx.inputs or {}).get("reuse_research_from") and _latest(ctx, "research_analysis"):
+            raise AgentSkipped("Reused the analysis of the reviewed brief.")
         if not llm.enabled() or llm.provider() == "ollama" or llm.provider() in llm.FREE_CLOUD:
             # Local model (slow) or free tier (small per-minute token budget): the rule-based brief is used and the
             # model's budget goes to writing. The outline is still planned by the model for long articles.
@@ -737,6 +776,28 @@ def plan_outline(research: dict, analysis: dict, i: dict, base_h2: list[str], n:
     return [{"h2": h, "h3": []} for h in heads[:n]]
 
 
+def approved_sections(outline) -> list[dict]:
+    """The user's edited outline: {"sections": [{"h2": str, "h3": [str]}], "h1": str, "faq": [str]}."""
+    if not isinstance(outline, dict):
+        return []
+    return [{"h2": str(x.get("h2", "")).strip()[:200], "h3": [str(y).strip()[:200] for y in (x.get("h3") or []) if str(y).strip()][:6]}
+            for x in (outline.get("sections") or [])[:60] if isinstance(x, dict) and str(x.get("h2", "")).strip()]
+
+
+def apply_outline(analysis: dict, outline) -> dict:
+    secs = approved_sections(outline)
+    if not secs:
+        return analysis
+    rec = dict(analysis.get("recommended_outline") or {})
+    rec["h2"] = [x["h2"] for x in secs]
+    rec["h3"] = {x["h2"]: x["h3"] for x in secs if x["h3"]}
+    if isinstance(outline, dict) and str(outline.get("h1", "")).strip():
+        rec["h1"] = str(outline["h1"]).strip()[:200]
+    if isinstance(outline, dict) and isinstance(outline.get("faq"), list):
+        rec["faq"] = [str(q).strip()[:300] for q in outline["faq"] if str(q).strip()][:15]
+    return {**analysis, "recommended_outline": rec}
+
+
 def _related_terms_for(research: dict, heading: str, limit: int = 6) -> list[str]:
     want = {content_checks._stem(w) for w in content_checks._norm(heading).split() if w not in content_checks.STOP}
     terms = [t["term"] for t in research.get("related_terms") or [] if t.get("term")]
@@ -765,7 +826,10 @@ def sectionwise_draft(research: dict, analysis: dict, i: dict, facts: dict, raw_
     base_h2 = [h for h in re.findall(r"^## (.+)$", base["body_markdown"], re.M) if h.strip().lower() != "key takeaways"]
     areas = next((h for h in base_h2 if h.lower().endswith("areas we serve")), "")
     long_form = target >= 2200
-    if long_form:
+    user_outline = approved_sections(i.get("outline"))
+    if user_outline:  # the outline the user reviewed and edited: follow it exactly
+        outline = user_outline
+    elif long_form:
         n = max(6, min(40, round(target / 480)))  # 40 H2s covers ~20k words; longer pieces get longer sections
         h3 = 3 if target / n >= 420 else 2
         outline = plan_outline(research, analysis, i, [h for h in base_h2 if h != areas], n, h3)
@@ -1026,6 +1090,7 @@ class ContentWriterAgent(Agent):
         raw_text = raw.output.get("top_pages_text") if raw else {}
         research, analysis = res.output, ana.output["analysis"]
         i = ctx.inputs or {}
+        analysis = apply_outline(analysis, i.get("outline"))
         if i.get("brief_only"):
             raise AgentSkipped("Brief only: the outline, content gaps, entities and questions are in the analysis. "
                                "Run again without 'brief only' to write the draft.")

@@ -124,7 +124,7 @@ export function ContentTab({ project }: { project: Project }) {
       <div id="drafts" className="scroll-mt-4"><h2 className="mb-2 text-lg font-bold text-slate-900">Your drafts</h2>
         <DraftReview key={`d${runs}`} projectId={project.id} focusId={focus} /></div>
       <details className="rounded-lg border border-slate-200 bg-white p-3">
-        <summary className="cursor-pointer text-sm font-semibold text-slate-700">Research behind the latest content (sources, sub-questions, competitors)</summary>
+        <summary className="cursor-pointer text-sm font-semibold text-slate-700">Research and outline review for the latest keyword (sources, sub-questions, competitors, editable outline)</summary>
         <div className="mt-3"><ResearchView key={`r${runs}`} projectId={project.id} /></div>
       </details>
       <details className="rounded-lg border border-slate-200 bg-white p-3">

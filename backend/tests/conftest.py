@@ -111,3 +111,9 @@ def _no_live_osm(monkeypatch):
     from app.services import local_seo, rank_grid
     monkeypatch.setattr(local_seo, "osm_competitors", lambda *a, **k: {"status": "no_data", "places": [], "source": "test"})
     monkeypatch.setattr(rank_grid, "geocode", lambda q: [])
+
+
+@pytest.fixture(autouse=True)
+def _no_live_wikidata(monkeypatch):
+    from app.services import content_editor
+    monkeypatch.setattr(content_editor, "wikidata_link", lambda names, language="en", timeout=8.0: {})

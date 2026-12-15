@@ -150,3 +150,45 @@ SOCIAL_TASK = (
     "and {URL}; 8-15 tags; script_outline of 6-10 beats (hook, sections, CTA); 3 Shorts ideas.\n"
     "Use ONLY facts that are in the article. Never invent statistics, prices, names or quotes. Keep any "
     "[FACT NEEDED] markers as they are.")
+
+
+def to_pdf(d: dict) -> bytes:
+    """The article as a simple, readable PDF (headings, paragraphs, lists, tables)."""
+    import os
+
+    from fpdf import FPDF
+    from fpdf.fonts import FontFace
+
+    from .report import FONT_CANDIDATES, _latin
+    pdf = FPDF(format="A4")
+    pdf.set_auto_page_break(True, margin=15)
+    font, clean = "helvetica", _latin
+    path = next((p for p in FONT_CANDIDATES if os.path.exists(p)), None)
+    if path:
+        pdf.add_font("Body", "", path)
+        font, clean = "Body", str
+    pdf.add_page()
+    strip = lambda t: re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", re.sub(r"\*\*?(.+?)\*\*?", r"\1", str(t)))
+    sizes = {"h1": 20, "h2": 15, "h3": 12.5, "h4": 11}
+    for kind, data in blocks(to_markdown(d)):
+        if kind in sizes:
+            pdf.ln(2)
+            pdf.set_font(font, size=sizes[kind])
+            pdf.multi_cell(0, sizes[kind] * 0.5, clean(strip(data)), new_x="LMARGIN", new_y="NEXT")
+        elif kind == "p":
+            pdf.set_font(font, size=10.5)
+            pdf.multi_cell(0, 5.5, clean(strip(data)), new_x="LMARGIN", new_y="NEXT")
+        elif kind in ("ul", "ol"):
+            pdf.set_font(font, size=10.5)
+            for n, item in enumerate(data, 1):
+                pdf.multi_cell(0, 5.5, clean(f"{'-' if kind == 'ul' else str(n) + '.'} {strip(item)}"), new_x="LMARGIN", new_y="NEXT")
+        elif kind == "table" and data:
+            pdf.set_font(font, size=9)
+            width = max(len(r) for r in data)
+            with pdf.table(headings_style=FontFace(fill_color=(241, 245, 249)), line_height=5, text_align="LEFT") as t:
+                for r in data:
+                    row = t.row()
+                    for c in (r + [""] * width)[:width]:
+                        row.cell(clean(strip(c))[:300])
+        pdf.ln(1.5)
+    return bytes(pdf.output())
