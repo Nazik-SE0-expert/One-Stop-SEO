@@ -24,8 +24,19 @@ def test_every_project_route_hides_foreign_data(client):
     takes a project / contact / approval / page / task id — never data, never a 500."""
     owner, stranger, pid, cid = _setup(client)
     lead = client.post(f"/api/projects/{pid}/leads", headers=owner, json={"name": "Prospect", "website": "https://p.com"}).json()["id"]
+    from app.db import SessionLocal
+    from app.models import AgentResult, Task
+    with SessionLocal() as db:  # the owner's content brief: a stranger must not be able to download it
+        t = Task(project_id=pid, task_type="content_brief", agent_name="Human-Written Content Agent", status="completed", input={})
+        db.add(t)
+        db.flush()
+        brief = AgentResult(task_id=t.id, project_id=pid, agent_name="Human-Written Content Agent", result_type="content_brief",
+                            data_label="ai", source="test", output={"title": "Private brief", "draft_markdown": "secret"})
+        db.add(brief)
+        db.commit()
+        result_id = brief.id
     ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
-           "lead_id": lead, "n": 0, "item_id": 1}
+           "lead_id": lead, "n": 0, "item_id": 1, "result_id": result_id}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)
