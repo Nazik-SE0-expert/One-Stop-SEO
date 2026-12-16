@@ -308,16 +308,14 @@ def wordpress_status(project_id: int, user: User = Depends(get_current_user), db
                                                         Integration.kind == "wordpress")).first())
 
 
-@router.post("/projects/{project_id}/integrations/wordpress")
-def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = Depends(get_current_user),
-                      db: Session = Depends(get_db)):
-    """Test the Application Password against the site, then store it encrypted. The password is never returned."""
+def _wp_connect(project_id: int, site_url: str, username: str, app_password: str, user: User, db: Session) -> dict:
+    """Test the application password against the site, then store it encrypted. The password is never returned."""
     from ..security import encrypt_secret
     from ..services import wordpress
     get_owned_project(project_id, user, db)
     try:
-        base = wordpress.check_site_url(body.site_url)
-        client = wordpress.WPClient(base, body.username.strip(), body.app_password)
+        base = wordpress.check_site_url(site_url)
+        client = wordpress.WPClient(base, username.strip(), app_password)
         try:
             info = client.site_info()
         finally:
@@ -332,13 +330,42 @@ def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = De
     integ = db.scalars(select(Integration).where(Integration.project_id == project_id,
                                                  Integration.kind == "wordpress")).first() or Integration(
         project_id=project_id, kind="wordpress", created_by=user.id)
-    integ.base_url, integ.username, integ.status = base, body.username.strip(), "connected"
-    integ.secret_enc = encrypt_secret(body.app_password.replace(" ", ""))
+    integ.base_url, integ.username, integ.status = base, username.strip(), "connected"
+    integ.secret_enc = encrypt_secret(app_password.replace(" ", ""))
     integ.info = {k: info.get(k) for k in ("name", "seo_plugin", "user", "roles", "helper_plugin")}
     db.add(integ)
     db.commit()
     log_action(db, "wordpress_connected", f"{base} as {integ.username}", user.id, project_id)
     return _wp_out(integ)
+
+
+@router.post("/projects/{project_id}/integrations/wordpress")
+def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    return _wp_connect(project_id, body.site_url, body.username, body.app_password, user, db)
+
+
+class WordPressLoginIn(BaseModel):
+    login_url: str = Field(max_length=500)
+    username: str = Field(min_length=1, max_length=200)
+    password: str = Field(min_length=1, max_length=500)
+
+
+@router.post("/projects/{project_id}/integrations/wordpress/login")
+def wordpress_login(project_id: int, body: WordPressLoginIn, user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Connect with the normal WordPress login: it is used once, on the user's own site, to have WordPress create
+    an application password for One-Stop SEO, and is then dropped (never stored or logged). Only the application
+    password is kept, encrypted, and the user can revoke it in WordPress."""
+    from ..services import wordpress
+    get_owned_project(project_id, user, db)
+    try:
+        home, app_password = wordpress.app_password_by_login(body.login_url, body.username.strip(), body.password)
+    except wordpress.WPError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        body.password = ""
+    return _wp_connect(project_id, home, body.username, app_password, user, db)
 
 
 @router.get("/projects/{project_id}/integrations/wordpress/authorize")

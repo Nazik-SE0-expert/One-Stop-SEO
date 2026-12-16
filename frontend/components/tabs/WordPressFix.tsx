@@ -25,6 +25,7 @@ export default function WordPressFix({ project }: { project: Project }) {
   const [authBusy, setAuthBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [opened, setOpened] = useState(false);
+  const [pw, setPw] = useState("");
   const [n, setN] = useState(0);
   const s = st.data;
   const f = fixes.data?.[0];
@@ -67,6 +68,15 @@ export default function WordPressFix({ project }: { project: Project }) {
       .finally(() => setBusy(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** Log in with the normal WordPress password (sent once to the user's own site; only an access key is kept). */
+  async function login() {
+    setError(""); setBusy(true);
+    try {
+      await api.post(`/api/projects/${project.id}/integrations/wordpress/login`, { login_url: form.site_url, username: form.username, password: pw });
+      setPw(""); st.reload();
+    } catch (e) { setError(e instanceof Error ? e.message : "Login failed"); }
+    finally { setBusy(false); }
+  }
   async function disconnect() {
     await api.del(`/api/projects/${project.id}/integrations/wordpress`); st.reload();
   }
@@ -87,21 +97,33 @@ export default function WordPressFix({ project }: { project: Project }) {
             </div>
           ) : (
             <div className="space-y-2">
-              <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
-                <p className="font-medium text-slate-900">Step 1 · Open your WordPress login</p>
+              <form className="space-y-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700" onSubmit={(e) => { e.preventDefault(); login(); }}>
+                <p className="font-medium text-slate-900">Log in to your WordPress</p>
                 <Field label="Your WordPress login page (or site address)"><input className={inputCls} value={form.site_url} onChange={(e) => setForm({ ...form, site_url: e.target.value })} placeholder="https://example.com/wp-login.php or your own login address" /></Field>
-                <Button onClick={authorize} disabled={authBusy || !form.site_url}>{authBusy ? "Opening…" : "Open WordPress login"}</Button>
-                <p className="text-xs text-slate-600">Your WordPress opens in a new tab. Log in there with your <b>normal</b> username and password: you type them into your own site, and One-Stop SEO never sees them. Then click <i>Yes, I approve of this connection</i>.</p>
-                {hidden && <p className="rounded bg-amber-100 p-1.5 text-xs text-amber-900">This site hides its login page (a security plugin), so the new tab may say &quot;Page not found&quot;. Enter your login address above instead (the one you normally open to log in, e.g. https://your-site.com/your-login) and click <i>Open WordPress login</i> again.</p>}
-              </div>
-              <div className={`space-y-2 rounded-md border p-3 text-sm ${opened ? "border-blue-300 bg-white" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
-                <p className="font-medium text-slate-900">Step 2 · Paste the password WordPress shows</p>
-                <p className="text-xs">After you approve, WordPress shows a new password made only for One-Stop SEO (like <code>abcd EFGH 1234 ijkl MNOP 5678</code>). Copy it here with the username you logged in with.</p>
-                <Field label="WordPress username (or email)"><input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></Field>
-                <Field label="Password WordPress showed you"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
-                <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.replace(/\s/g, "").length < 8}>{busy ? "Connecting…" : "Connect"}</Button>
-                <p className="text-xs text-slate-500">The user needs the Editor or Administrator role. You can revoke access any time in WordPress (Users → Profile → Application Passwords).</p>
-              </div>
+                <Field label="WordPress username (or email)"><input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="username" /></Field>
+                <Field label="WordPress password"><input type="password" className={inputCls} value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" /></Field>
+                <Button type="submit" disabled={busy || !form.site_url || !form.username || !pw}>{busy ? "Logging in…" : "Log in and connect"}</Button>
+                <p className="text-xs text-slate-600">Your password is sent once, over https, only to your own WordPress, which creates a separate access key for One-Stop SEO. The password itself is never saved. You can remove the key any time in WordPress (Users → Profile → Application Passwords). The user needs the Editor or Administrator role.</p>
+              </form>
+              <details className="rounded-md border border-slate-200 p-2 text-sm" open={opened || undefined}>
+                <summary className="cursor-pointer font-medium text-slate-700">Other ways to connect (sites with two-factor login or a captcha)</summary>
+                <div className="mt-2 space-y-2">
+                <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
+                  <p className="font-medium text-slate-900">A · Open your WordPress login in a new tab</p>
+                                  <Button onClick={authorize} disabled={authBusy || !form.site_url}>{authBusy ? "Opening…" : "Open WordPress login in a new tab"}</Button>
+                  <p className="text-xs text-slate-600">Your WordPress opens in a new tab. Log in there with your <b>normal</b> username and password: you type them into your own site, and One-Stop SEO never sees them. Then click <i>Yes, I approve of this connection</i>.</p>
+                  {hidden && <p className="rounded bg-amber-100 p-1.5 text-xs text-amber-900">This site hides its login page (a security plugin), so the new tab may say &quot;Page not found&quot;. Enter your login address above instead (the one you normally open to log in, e.g. https://your-site.com/your-login) and click <i>Open WordPress login</i> again.</p>}
+                </div>
+                <div className={`space-y-2 rounded-md border p-3 text-sm ${opened ? "border-blue-300 bg-white" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
+                  <p className="font-medium text-slate-900">B · Paste the password WordPress shows</p>
+                  <p className="text-xs">After you approve, WordPress shows a new password made only for One-Stop SEO (like <code>abcd EFGH 1234 ijkl MNOP 5678</code>). Copy it here with the username you logged in with.</p>
+                  <Field label="WordPress username (or email)"><input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></Field>
+                  <Field label="Password WordPress showed you"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
+                  <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.replace(/\s/g, "").length < 8}>{busy ? "Connecting…" : "Connect"}</Button>
+                  <p className="text-xs text-slate-500">The user needs the Editor or Administrator role. You can revoke access any time in WordPress (Users → Profile → Application Passwords).</p>
+                </div>
+                  </div>
+              </details>
               <ErrorText error={error || st.error} />
               {/Helper plugin/i.test(error || "") && <HelperPlugin login />}
               <details className="text-xs text-slate-600">

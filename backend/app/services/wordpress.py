@@ -212,6 +212,93 @@ def _login_page_hidden(url: str, transport: httpx.BaseTransport | None) -> bool:
     return r.status_code == 404
 
 
+LOGIN_ERROR = re.compile(r'id="login_error"[^>]*>(.*?)</div>', re.S | re.I)
+REST_NONCE_PAGE = re.compile(r'wpApiSettings\s*=\s*\{[^}]*"nonce"\s*:\s*"([0-9a-f]{6,20})"')
+
+
+def app_password_by_login(login_or_site: str, username: str, password: str,
+                          transport: httpx.BaseTransport | None = None) -> tuple[str, str]:
+    """Log in to the user's own WordPress with their normal username and password (sent once, over https, to that
+    site only), have WordPress create an application password for One-Stop SEO, then log out. Returns (site home
+    address, application password). The normal password is not stored, logged or returned."""
+    base = check_site_url(login_or_site)
+    with httpx.Client(timeout=30, follow_redirects=False, transport=transport,
+                      headers={"User-Agent": "OneStopSEO-WordPress/1.0"}) as c:
+        root = discover_api_root(c, base)
+        try:
+            index = c.get(root).json()
+        except (httpx.HTTPError, ValueError):
+            index = {}
+        index = index if isinstance(index, dict) else {}
+        auth = index.get("authentication")
+        if isinstance(auth, (dict, list)) and "application-passwords" not in auth:
+            raise WPError("Application passwords are switched off on this site (by WordPress on non-https sites, or "
+                          "by a security plugin), so One-Stop SEO cannot get access. Turn them back on, then try again.")
+        host = urlparse(base).hostname
+
+        def same_site(u) -> str | None:
+            return u.rstrip("/") if isinstance(u, str) and u.startswith("https://") and urlparse(u).hostname == host else None
+        origin = f"https://{urlparse(base).netloc}"
+        home = same_site(index.get("home")) or origin
+        admin = same_site(index.get("url")) or home  # wp-admin lives under the WordPress address
+        login = _login_form_at(login_or_site.strip(), transport) or _login_form_at(admin + "/wp-login.php", transport)
+        if not login:
+            raise WPError("Could not find this site's WordPress login form. Enter the address you normally open to log "
+                          "in (for example https://your-site.com/wp-login.php, or your own login address if a security "
+                          "plugin moved it).")
+        try:
+            c.get(login)  # WordPress sets its test cookie here and refuses logins without it
+            c.cookies.set("wordpress_test_cookie", "WP Cookie check", domain=host, path="/")
+            r = c.post(login, data={"log": username, "pwd": password, "wp-submit": "Log In",
+                                    "redirect_to": admin + "/wp-admin/", "testcookie": "1"})
+        except httpx.HTTPError as e:
+            raise WPError(f"Could not reach the login page: {str(e)[:150]}") from e
+        if not any(k.startswith("wordpress_logged_in_") for k in c.cookies.keys()):
+            m = LOGIN_ERROR.search(r.text or "")
+            if m:
+                why = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", m.group(1)))).strip()
+                why = re.sub(r"Lost your password\??", "", why).strip()
+                raise WPError(f"WordPress did not accept the login: {why[:200] or 'wrong username or password'}")
+            raise WPError("WordPress did not finish the login: this site asks for an extra step (a two-factor code, "
+                          "captcha or security check) that only a person can do. Use 'Open WordPress login in a new "
+                          "tab' below instead.")
+        try:
+            nonce = c.get(admin + "/wp-admin/admin-ajax.php", params={"action": "rest-nonce"}).text.strip()
+            if not re.fullmatch(r"[0-9a-f]{6,20}", nonce):
+                m = REST_NONCE_PAGE.search(c.get(admin + "/wp-admin/").text)
+                nonce = m.group(1) if m else ""
+            if not nonce:
+                raise WPError("Logged in, but WordPress did not give access to its REST API (a security plugin may "
+                              "block it). Use 'Open WordPress login in a new tab' below instead.")
+            route = "/wp/v2/users/me/application-passwords"
+            url, params = (root.split("?", 1)[0], {"rest_route": route}) if "rest_route=" in root \
+                else (root.rstrip("/") + route, {})
+            made = c.post(url, params=params, headers={"X-WP-Nonce": nonce}, json={"name": APP_NAME, "app_id": APP_ID})
+            try:
+                body = made.json()
+            except ValueError:
+                body = {}
+            if made.status_code not in (200, 201) or not isinstance(body, dict) or not body.get("password"):
+                msg = body.get("message") if isinstance(body, dict) else ""
+                raise WPError(f"Logged in, but WordPress did not create the access key for One-Stop SEO "
+                              f"(HTTP {made.status_code}{': ' + str(msg)[:150] if msg else ''}).")
+            return home, body["password"]
+        finally:
+            _log_out(c, admin)
+
+
+def _log_out(c: httpx.Client, admin: str) -> None:
+    """End the WordPress session that was opened to create the application password (best effort)."""
+    try:
+        page = c.get(admin + "/wp-admin/profile.php").text
+        m = re.search(r'href="([^"]*action=logout[^"]*)"', page)
+        if m:
+            c.get(str(httpx.URL(admin + "/").join(html.unescape(m.group(1)))))
+    except httpx.HTTPError:
+        pass
+    c.cookies.clear()
+
+
 def refused_message(code: str, username: str) -> str:
     """WordPress says why it refused an application-password login: tell the user which part to fix."""
     if code in ("invalid_username", "invalid_email"):
