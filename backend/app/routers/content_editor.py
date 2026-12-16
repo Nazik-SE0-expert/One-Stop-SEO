@@ -256,3 +256,38 @@ def export_brief(result_id: int, format: str = "pdf", user: User = Depends(get_c
         raise HTTPException(422, "format must be pdf, docx, html or md")
     make, mime = makers[format]
     return Response(make(d), media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{format}"'})
+
+
+@router.delete("/approvals/{approval_id}/content", status_code=204)
+def delete_draft(approval_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Delete one written article (the UI asks for confirmation first). Only the article goes: the research it was
+    written from stays in the Research Library. Approving an article never publishes it anywhere, so there is no
+    website change to roll back."""
+    a = _approval(db, approval_id, user)
+    title = (a.payload.get("draft") or {}).get("title_tag") or a.target
+    project_id = a.project_id
+    db.delete(a)
+    db.commit()
+    _forget_prep(approval_id)
+    log_action(db, "content_deleted", f"#{approval_id} {title}"[:300], user.id, project_id)
+    return Response(status_code=204)
+
+
+@router.delete("/results/{result_id}", status_code=204)
+def delete_brief(result_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Delete one content brief and draft (the UI asks for confirmation first)."""
+    r = db.get(AgentResult, result_id)
+    if not r or r.result_type != "content_brief":
+        raise HTTPException(404, "Content brief not found")
+    get_owned_project(r.project_id, user, db)
+    title, project_id = str((r.output or {}).get("title") or ""), r.project_id
+    db.delete(r)
+    db.commit()
+    log_action(db, "content_brief_deleted", f"#{result_id} {title}"[:300], user.id, project_id)
+    return Response(status_code=204)
+
+
+def _forget_prep(approval_id: int) -> None:
+    """Forget cached editor analysis for a deleted draft."""
+    for k in [k for k in _PREP if k and k[0] == approval_id]:
+        _PREP.pop(k, None)

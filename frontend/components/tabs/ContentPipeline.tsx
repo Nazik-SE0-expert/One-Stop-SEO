@@ -765,13 +765,23 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
       el.click();
     } catch (e) { setError(e instanceof Error ? e.message : "Download failed"); }
   }
+  async function remove() {
+    const name = d.title_tag || a.target;
+    if (!window.confirm(`Delete "${name}"?\n\nThe article is removed for good. The research it was written from stays in the Research Library.`)) return;
+    setError("");
+    try { await api.del(`/api/approvals/${a.id}/content`); onChange(); }
+    catch (e) { setError(e instanceof Error ? e.message : "Delete failed"); }
+  }
   const markdown = `# ${d.h1}\n\n${d.direct_answer}\n\n${d.body_markdown}\n\n## FAQ\n\n${d.faq.map((f) => `### ${f.q}\n\n${f.a}`).join("\n\n")}`;
 
   return (
     <Card title={<span>{d.title_tag || a.target} <DataLabel label={p.label?.data_label === "heuristic" ? "heuristic" : "ai"} /></span>}
       actions={<div className="flex gap-2">
         <Button onClick={() => download("pdf")} disabled={dirty}>Download PDF</Button>
-        <Button variant="secondary" onClick={() => setOpen(!open)}>{open ? "Hide" : "Open"}</Button></div>}>
+        <Button variant="secondary" onClick={() => setOpen(!open)}>{open ? "Hide" : "Open"}</Button>
+        <button onClick={remove} title="Delete this article"
+          className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Delete</button></div>}>
+      {!open && <ErrorText error={error} />}
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
         <span className={`rounded px-2 py-0.5 font-semibold ${p.label?.data_label === "heuristic" ? "bg-amber-50 text-amber-800" : "bg-violet-50 text-violet-800"}`}>{p.label?.text ?? "AI-generated"}</span>
         {p.label?.edited_by_user && <span>edited by you {fmtDate((p.label as Label & { edited_at?: string }).edited_at)}</span>}

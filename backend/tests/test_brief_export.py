@@ -34,3 +34,35 @@ def test_brief_downloads_as_pdf_word_html_and_markdown(client):
     assert "<html" in client.get(f"/api/results/{rid}/export?format=html", headers=h).text.lower()
     other = register(client, "brief-export-other@example.com")
     assert client.get(f"/api/results/{rid}/export?format=pdf", headers=other).status_code in (403, 404)
+
+
+def test_delete_brief_and_article_owner_only(client):
+    from app.models import Approval
+    h = register(client, "content-delete@example.com")
+    other = register(client, "content-delete-other@example.com")
+    pid = client.post("/api/projects", headers=h, json={"project_name": "Delete"}).json()["id"]
+    with SessionLocal() as db:
+        t = Task(project_id=pid, task_type="content_research_write", agent_name="Main Orchestrator",
+                 status="completed", input={})
+        db.add(t)
+        db.flush()
+        brief = AgentResult(task_id=t.id, project_id=pid, agent_name="Human-Written Content Agent",
+                            result_type="content_brief", data_label="ai", source="test", output=BRIEF)
+        research = AgentResult(task_id=t.id, project_id=pid, agent_name="Content Research Agent",
+                               result_type="content_research", data_label="provider", source="test", output={"keyword": "x"})
+        draft = Approval(project_id=pid, task_id=t.id, action_type="approve_content", target="desert safari cost",
+                         payload={"draft": {"title_tag": "Safari prices", "h1": "Safari prices", "body_markdown": "Text",
+                                            "direct_answer": "", "meta_description": "", "faq": []}},
+                         decision="approved", execution_status="applied")
+        db.add_all([brief, research, draft])
+        db.commit()
+        bid, aid, rid = brief.id, draft.id, research.id
+    assert client.delete(f"/api/results/{bid}", headers=other).status_code == 404  # not the stranger's
+    assert client.delete(f"/api/approvals/{aid}/content", headers=other).status_code == 404
+    assert client.delete(f"/api/results/{bid}", headers=h).status_code == 204
+    assert client.get(f"/api/results/{bid}/export?format=pdf", headers=h).status_code == 404
+    assert client.delete(f"/api/approvals/{aid}/content", headers=h).status_code == 204  # approved drafts too
+    assert client.get(f"/api/approvals/{aid}/export.pdf", headers=h).status_code == 404
+    assert client.delete(f"/api/results/{rid}", headers=h).status_code == 404  # only briefs, never research
+    with SessionLocal() as db:
+        assert db.get(AgentResult, rid) is not None  # the research the article came from is kept

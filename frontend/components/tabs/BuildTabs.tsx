@@ -124,6 +124,12 @@ export function ContentTab({ project }: { project: Project }) {
     download(`/api/results/${id}/export?format=${fmt}`, `${name}.${fmt}`)
       .catch((e) => setDlErr(e instanceof Error ? e.message : "Download failed"));
   };
+  const removeBrief = async (id: number, title: string) => {
+    if (!window.confirm(`Delete the brief "${title}"?\n\nThe brief and its draft are removed for good.`)) return;
+    setDlErr("");
+    try { await api.del(`/api/results/${id}`); res.reload(); }
+    catch (e) { setDlErr(e instanceof Error ? e.message : "Delete failed"); }
+  };
   return (
     <div className="space-y-4">
       <ErrorText error={dlErr} />
@@ -153,7 +159,9 @@ export function ContentTab({ project }: { project: Project }) {
         <Card key={r.id} title={<span>{r.output.title} <DataLabel label="ai" /></span>}
           actions={<div className="flex gap-2">
             <Button onClick={() => getBrief(r.id, r.output.title, "pdf")}>Download PDF</Button>
-            <Button variant="secondary" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide" : "Show"}</Button></div>}>
+            <Button variant="secondary" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide" : "Show"}</Button>
+            <button onClick={() => removeBrief(r.id, r.output.title)} title="Delete this brief"
+              className="rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-medium text-red-700 hover:bg-red-50">Delete</button></div>}>
           <p className="text-xs text-slate-500">Topic: {r.output.topic} · intent: {r.output.intent ?? "n/a"} · {fmtDate(r.created_at)}</p>
           {open === r.id && (
             <div className="mt-3 grid gap-4 lg:grid-cols-2">
