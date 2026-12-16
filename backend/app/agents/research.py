@@ -8,7 +8,7 @@ from sqlalchemy import delete, select
 
 from ..models import AuditIssue, Competitor, CrawledPage, Keyword
 from ..services import llm, pagespeed, seo_provider, site_analysis
-from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, audit_score, category_of, run_audit
+from ..services.audit_rules import CATEGORIES, ISSUE_TYPES, audit_score, category_of, not_checked, run_audit
 from ..services.crawler import Crawler, normalize_url
 from ..services.heuristics import classify_intent, cluster_keywords, tokens
 from .base import Agent, AgentContext, AgentSkipped
@@ -27,6 +27,24 @@ def live_graph(pages, max_nodes: int = 400, max_edges: int = 1500) -> dict:
                 if len(edges) >= max_edges:
                     return {"nodes": nodes, "edges": edges, "truncated": True}
     return {"nodes": nodes, "edges": edges, "truncated": len(pages) > max_nodes}
+
+
+def blocked_message(result) -> str:
+    """Plain explanation, with the next step, when the crawler could not measure the site at all."""
+    reason = result.block_reason
+    if reason.startswith("robots.txt"):
+        tip = ("The site's robots.txt asks crawlers like ours to stay out, and One-Stop SEO respects that. If this is "
+               "your site, add 'User-agent: OneStopSEO-Bot' followed by 'Allow: /' to robots.txt and run the audit again.")
+    elif "could not be reached" in reason:
+        tip = "Check the address is spelled correctly and that the site is online, then run the audit again."
+    elif "rate-limiting" in reason:
+        tip = "Wait a few minutes and run the audit again, ideally with a smaller page limit."
+    else:
+        tip = ("If this is your site, allow the user agent 'OneStopSEO-Bot' in your firewall or bot-protection "
+               "settings (in Cloudflare: Security > WAF > Custom rules, action Skip, when User Agent contains "
+               "OneStopSEO-Bot) and run the audit again. One-Stop SEO does not disguise itself to get past bot "
+               "protection.")
+    return f"Audit stopped: {reason}, so no page could be measured. {tip}"
 
 
 class WebsiteAuditAgent(Agent):
@@ -61,20 +79,23 @@ class WebsiteAuditAgent(Agent):
                 llms_txt = None  # unknown, so no issue is raised
         finally:
             crawler.close()
+        if result.block_reason:  # nothing was measured: keep the previous audit and explain what happened
+            raise RuntimeError(blocked_message(result))
 
         db, pid = ctx.db, ctx.project.id
-        # Keep only the latest crawl per project.
-        db.execute(delete(CrawledPage).where(CrawledPage.project_id == pid))
-        db.execute(delete(AuditIssue).where(AuditIssue.project_id == pid))
-        for p in result.pages:
-            db.add(CrawledPage(project_id=pid, task_id=ctx.step_task.id, url=p.url,
-                               status_code=p.status_code, data=p.to_dict()))
         ctx.progress("Running the checks", len(result.pages), len(result.pages))
         issues = run_audit(result)
         html_ok = [p for p in result.pages if p.status_code == 200 and not p.error and "html" in p.content_type
                    and not p.redirected]
         extra, insights = site_analysis.analyse(html_ok[:800], result.robots_txt, result.start_url, llms_txt)
         issues += extra
+        # Keep only the latest crawl per project. Everything is computed first, so the write is one short transaction.
+        db.commit()
+        db.execute(delete(CrawledPage).where(CrawledPage.project_id == pid))
+        db.execute(delete(AuditIssue).where(AuditIssue.project_id == pid))
+        for p in result.pages:
+            db.add(CrawledPage(project_id=pid, task_id=ctx.step_task.id, url=p.url,
+                               status_code=p.status_code, data=p.to_dict()))
         for i in issues:
             db.add(AuditIssue(project_id=pid, task_id=ctx.step_task.id, **i))
         db.commit()
@@ -87,6 +108,9 @@ class WebsiteAuditAgent(Agent):
         summary = {
             "start_url": result.start_url, "pages_crawled": len(result.pages),
             "pages_ok": len(ok_pages), "crawl_complete": result.crawl_complete,
+            "stop_reason": result.stop_reason, "crawl_seconds": result.seconds,
+            "checks_not_finished": (result.site or {}).get("checks_not_finished", 0),
+            "not_checked_rate_limited": not_checked(result),
             "blocked_by_robots": len(result.blocked_by_robots), "robots_txt_found": result.robots_txt_found,
             "skipped_by_pattern": len(result.skipped_by_pattern),
             "patterns": {"include": i.get("include") or [], "exclude": i.get("exclude") or [],
@@ -193,6 +217,7 @@ class KeywordResearchAgent(Agent):
         brand = [p.business_name] if p.business_name else []
 
         db = ctx.db
+        db.commit()  # end any read transaction first, so the replace below is one short write
         db.execute(delete(Keyword).where(Keyword.project_id == p.id))
         now = datetime.now(timezone.utc)
         for r in rows:
@@ -248,8 +273,7 @@ class CompetitorAnalysisAgent(Agent):
             for t in tokens(" ".join([d.get("title") or ""] + d.get("h1", []) + d.get("h2", []))):
                 own_topics[t] += 1
 
-        ctx.db.execute(delete(Competitor).where(Competitor.project_id == ctx.project.id))
-        report = []
+        report, rows = [], []
         for dom in domains:
             crawler = Crawler(max_pages=max_pages, check_links=False)
             try:
@@ -272,8 +296,11 @@ class CompetitorAnalysisAgent(Agent):
                 "gap_note": "" if own_pages else "Crawl your own website first to compute topic gaps.",
                 "label": "measured", "sampled_at": datetime.now(timezone.utc).isoformat(),
             }
-            ctx.db.add(Competitor(project_id=ctx.project.id, task_id=ctx.step_task.id, domain=dom, data=data))
+            rows.append(Competitor(project_id=ctx.project.id, task_id=ctx.step_task.id, domain=dom, data=data))
             report.append({"domain": dom, **data})
+        ctx.db.commit()  # the crawls are done: replace the rows in one short write transaction
+        ctx.db.execute(delete(Competitor).where(Competitor.project_id == ctx.project.id))
+        ctx.db.add_all(rows)
         ctx.db.commit()
 
         summary = {"competitors": domains, "selection_method": how, "measured": report}

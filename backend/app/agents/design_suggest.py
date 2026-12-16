@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 
 from ..services import design, llm
-from ..services.crawler import Crawler, normalize_url
+from ..services.crawler import Crawler, detect_block, normalize_url
 from .base import Agent, AgentContext, AgentSkipped
 
 
@@ -24,6 +24,9 @@ class DesignSuggesterAgent(Agent):
         reference = None
         if ref:
             reference = self._reference(normalize_url(ref))
+            if reference and reference.get("error"):  # never design from a reference that was not actually read
+                raise RuntimeError(f"Could not read the reference site: {reference['error']}. No design was made. "
+                                   "Try another reference site, or leave the reference empty.")
         ref_colors = (reference or {}).get("brand_colors") or []
         out = llm.complete_json(
             role="Web designer",
@@ -57,7 +60,7 @@ class DesignSuggesterAgent(Agent):
                   "note": ("Concepts are AI-proposed and rendered from a fixed, escaped template. Reference style is measured "
                            "from its HTML/CSS. Check placeholder text in [brackets] before using a design.")}
         ctx.save_result("design_suggestions", "ai", result, source=llm.model_name())
-        return {"concepts": len(concepts), "reference_read": bool(reference)}
+        return {"concepts": len(concepts), "reference_read": bool(reference and not reference.get("error"))}
 
     @staticmethod
     def _reference(url: str) -> dict | None:
@@ -68,6 +71,9 @@ class DesignSuggesterAgent(Agent):
             if not robots.can_fetch(crawler.client.headers["User-Agent"], url):
                 return {"error": "robots.txt does not allow reading this page"}
             r = crawler.client.get(url)
+            block = detect_block(r.status_code, r.headers, r.text)
+            if block:
+                return {"error": block}
             if r.status_code >= 400 or "html" not in r.headers.get("content-type", ""):
                 return {"error": f"HTTP {r.status_code}"}
             css = []

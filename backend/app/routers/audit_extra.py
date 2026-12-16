@@ -1,4 +1,5 @@
 """Website Audit extras: live crawl progress, site graph, Quick Wins, audit report PDF and the fix checklist (Option A)."""
+import re
 import csv
 import io
 import math
@@ -76,7 +77,12 @@ def audit_live(project_id: int, user: User = Depends(get_current_user), db: Sess
     if not t:
         return {"task_id": None, "status": None, "live": None}
     live = LIVE_PROGRESS.get(t.id) if t.status in ("queued", "running") else None
-    return {"task_id": t.id, "status": t.status, "error": t.error, "live": live, "progress": t.progress,
+    error = t.error
+    if t.status == "failed":  # the audit step's own explanation is more useful than "All steps failed"
+        steps = db.scalars(select(Task).where(Task.parent_id == t.id, Task.status == "failed")).all()
+        msgs = [re.sub(r"^\w+(Error|Exception): ", "", s.error or "") for s in steps if s.error]
+        error = " ".join(m for m in msgs if m) or error
+    return {"task_id": t.id, "status": t.status, "error": error, "live": live, "progress": t.progress,
             "input": {k: (t.input or {}).get(k) for k in ("url", "website_url", "max_pages", "include", "exclude", "sitemap_url")}}
 
 
@@ -119,7 +125,7 @@ def _summary_rows(s: dict) -> list[list]:
             ["Issues", s.get("issues_total")], ["High severity", (s.get("issues_by_severity") or {}).get("high", 0)],
             ["robots.txt", "found" if s.get("robots_txt_found") else "missing"],
             ["Sitemap", f"found ({s.get('sitemap_urls', 0)} URLs)" if s.get("sitemap_found") else "missing"],
-            ["Crawl", "complete" if s.get("crawl_complete") else "partial (page limit reached)"],
+            ["Crawl", "complete" if s.get("crawl_complete") else f"partial ({s.get('stop_reason') or 'page limit reached'})"],
             ["Average response", f"{s['avg_response_ms']} ms" if s.get("avg_response_ms") is not None else "n/a"],
             ["Crawled at", s.get("crawled_at", "")]]
 

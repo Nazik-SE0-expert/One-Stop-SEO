@@ -149,7 +149,11 @@ class GEOAgent(Agent):
         crawler = Crawler(max_pages=10, check_links=False)
         try:
             if not pages:  # no audit yet: sample a few pages without storing them
-                pages = [pg.to_dict() for pg in crawler.crawl(home_url).pages]
+                sample = crawler.crawl(home_url)
+                if sample.block_reason:  # scoring a refusal page would be misleading
+                    raise RuntimeError(f"Could not read the site: {sample.block_reason}. Allow OneStopSEO-Bot in the "
+                                       "site's firewall or bot settings, then run this check again.")
+                pages = [pg.to_dict() for pg in sample.pages]
             _, robots_txt, _ = crawler._load_robots_text(base)
             try:
                 r = crawler.client.get(urljoin(base, "/llms.txt"))

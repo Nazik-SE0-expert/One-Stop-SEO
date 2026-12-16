@@ -81,10 +81,17 @@ class MonitoringAgent(Agent):
         now_issues = {(i.url, i.issue_type): i.severity
                       for i in db.scalars(select(AuditIssue).where(AuditIssue.project_id == p.id)).all()}
         has_baseline = bool(prev_pages)
+        common = set(prev_pages) & set(now_pages)
+
+        def comparable(url: str) -> bool:
+            """Only pages both crawls checked (and site-wide findings) can be compared. On a large site each crawl
+            may cover different pages, and a page missing from one crawl is not a new or a fixed issue."""
+            return url in common or (url not in prev_pages and url not in now_pages)
+
         new_issues = [{"url": u, "issue_type": t, "severity": s} for (u, t), s in now_issues.items()
-                      if (u, t) not in prev_issues] if has_baseline else []
+                      if (u, t) not in prev_issues and comparable(u)] if has_baseline else []
         resolved = [{"url": u, "issue_type": t, "severity": s} for (u, t), s in prev_issues.items()
-                    if (u, t) not in now_issues] if has_baseline else []
+                    if (u, t) not in now_issues and comparable(u)] if has_baseline else []
         changes = []
         for url in sorted(set(prev_pages) & set(now_pages)):
             for f in WATCHED_FIELDS:
@@ -119,6 +126,7 @@ class MonitoringAgent(Agent):
             "ssl_days_left": days, "pages_before": len(prev_pages), "pages_after": len(now_pages),
             "pages_added": sorted(set(now_pages) - set(prev_pages))[:50] if has_baseline else [],
             "pages_removed": sorted(set(prev_pages) - set(now_pages))[:50] if has_baseline else [],
+            "pages_compared": len(common), "pages_only_in_one_crawl": len(set(prev_pages) ^ set(now_pages)),
             "new_issues": new_issues[:100], "resolved_issues": resolved[:100], "new_issues_total": len(new_issues),
             "resolved_issues_total": len(resolved), "page_changes": changes[:100], "alerts": alerts,
             "note": "" if has_baseline else "First monitoring run: this crawl is the baseline for future comparisons.",

@@ -10,6 +10,7 @@ export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
   const [running, setRunning] = useState<Task | null>(null);
   const [last, setLast] = useState<Task | null>(null);
   const [error, setError] = useState("");
+  const [notes, setNotes] = useState<StepNotes>({ failed: [], skipped: [] });
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const finishedRef = useRef(onFinished);
   useEffect(() => {
@@ -20,6 +21,7 @@ export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
 
   const start = useCallback(async (workflow: string, inputs: Record<string, unknown> = {}) => {
     setError("");
+    setNotes({ failed: [], skipped: [] });
     try {
       const task = await api.post<Task>(`/api/projects/${projectId}/workflows`, { workflow, inputs });
       setRunning(task);
@@ -33,6 +35,7 @@ export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
           if (timer.current) clearInterval(timer.current);
           setRunning(null);
           setLast(t);
+          setNotes(stepNotes(tasks, t.id));
           finishedRef.current?.(t);
         }
       }, 1500);
@@ -41,5 +44,18 @@ export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
     }
   }, [projectId]);
 
-  return { start, running, last, error, busy: running !== null };
+  return { start, running, last, error, notes, busy: running !== null };
+}
+
+export type StepNotes = { failed: string[]; skipped: string[] };
+
+/** What each step of a finished run said: the real reason a step failed, and why a step was skipped. */
+export function stepNotes(tasks: Task[], workflowId: number): StepNotes {
+  const steps = tasks.filter((x) => x.parent_id === workflowId && x.error);
+  const clean = (e: string) => e.replace(/^\w+(Error|Exception): /, "").replace(/^Skipped: /, "");
+  return {
+    failed: steps.filter((x) => x.status === "failed").map((x) => `${x.agent_name}: ${clean(x.error)}`),
+    skipped: steps.filter((x) => x.status !== "failed" && x.error.startsWith("Skipped:") && !/Nothing new to validate/.test(x.error))
+      .map((x) => `${x.agent_name}: ${clean(x.error)}`),
+  };
 }

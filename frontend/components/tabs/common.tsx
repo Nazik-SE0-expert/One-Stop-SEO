@@ -45,7 +45,9 @@ export function RunWorkflow({
         )}
       </div>
       <ErrorText error={wf.error} />
-      {wf.last?.error && !wf.running && <ErrorText error={wf.last.error + " See the Tasks tab for details."} />}
+      {!wf.running && wf.notes.failed.map((n) => <ErrorText key={n} error={n} />)}
+      {!wf.running && wf.last?.error && !wf.notes.failed.length && <ErrorText error={wf.last.error + " See the Tasks tab for details."} />}
+      {!wf.running && wf.notes.skipped.map((n) => <p key={n} className="rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">Not run: {n}</p>)}
     </div>
   );
 }

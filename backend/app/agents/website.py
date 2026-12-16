@@ -98,8 +98,7 @@ class ContentGenerationAgent(Agent):
         if not plan:
             raise AgentSkipped("No site plan available to write content for.")
         facts = ctx.project_facts()
-        ctx.db.execute(delete(GeneratedPage).where(GeneratedPage.project_id == ctx.project.id))
-        written, edited = [], {}
+        written, edited, pages = [], {}, []
         for p in plan:
             out = llm.complete_json(
                 role="Human-Written Content Agent",
@@ -118,12 +117,15 @@ class ContentGenerationAgent(Agent):
             sections, faqs, removed = self._humanise(p, sections, faqs, facts)
             if removed:
                 edited[p["slug"]] = removed
-            ctx.db.add(GeneratedPage(
+            pages.append(GeneratedPage(
                 project_id=ctx.project.id, slug=p["slug"], nav_label=str(p.get("nav_label", ""))[:100],
                 title=str(p.get("title", ""))[:300], meta_description=str(p.get("meta_description", ""))[:500],
                 h1=str(p.get("h1", ""))[:300], target_keyword=str(p.get("target_keyword", ""))[:200],
                 sections=sections, faqs=faqs, position=p["position"]))
             written.append(p["slug"])
+        ctx.db.commit()  # the AI calls are done: replace the stored pages in one short write transaction
+        ctx.db.execute(delete(GeneratedPage).where(GeneratedPage.project_id == ctx.project.id))
+        ctx.db.add_all(pages)
         ctx.db.commit()
         ctx.save_result("site_content", "ai", {"pages_written": written, "editor_pass": edited},
                         source=llm.model_name())
@@ -158,7 +160,10 @@ class OnPageSEOAgent(Agent):
     description = "Proposes title, meta description and H1 changes; each change waits for human approval."
 
     def run(self, ctx: AgentContext) -> dict:
-        target = ctx.inputs.get("target", "generated")
+        target = ctx.inputs.get("target")
+        if not target:  # default: the built website if there is one, otherwise the audited live site
+            has_generated = ctx.db.scalars(select(GeneratedPage.id).where(GeneratedPage.project_id == ctx.project.id)).first()
+            target = "generated" if has_generated else "external"
         keywords = _keywords_for(ctx, 30)
         if target == "generated":
             pages = ctx.db.scalars(select(GeneratedPage).where(GeneratedPage.project_id == ctx.project.id)).all()

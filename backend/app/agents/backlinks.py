@@ -192,7 +192,6 @@ class BacklinkResearchAgent(Agent):
         p = ctx.project
         kws = ctx.db.scalars(select(Keyword.phrase).where(Keyword.project_id == p.id).limit(20)).all()
         topic_terms = [t for t in [p.niche, p.main_keyword, *p.services, *kws] if t]
-        ctx.db.execute(delete(BacklinkProspect).where(BacklinkProspect.project_id == p.id))
         crawler = Crawler(max_pages=1, check_links=False)
         results = []
         try:
@@ -230,6 +229,8 @@ class BacklinkResearchAgent(Agent):
                           for d in out["drafts"] if isinstance(d, dict)}
             except (llm.LLMOutputInvalid, RuntimeError):
                 drafts = {}
+        ctx.db.commit()  # end any read transaction; the replace below is one short write
+        ctx.db.execute(delete(BacklinkProspect).where(BacklinkProspect.project_id == p.id))
         for r in results:
             ctx.db.add(BacklinkProspect(project_id=p.id, task_id=ctx.step_task.id, domain=r["domain"],
                                         score=r["score"], evidence=r["evidence"],

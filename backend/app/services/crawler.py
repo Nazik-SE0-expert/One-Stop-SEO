@@ -3,6 +3,8 @@
 Everything this module returns is MEASURED data: collected directly from the website.
 """
 import fnmatch
+import gzip
+import html as html_lib
 import hashlib
 import ipaddress
 import json
@@ -10,6 +12,8 @@ import re
 import socket
 import ssl
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import TimeoutError as FuturesTimeout
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from urllib.parse import urldefrag, urljoin, urlparse
@@ -19,7 +23,7 @@ import httpx
 from bs4 import BeautifulSoup
 
 from ..config import settings
-from .netguard import guard_request
+from .netguard import BlockedAddress, guard_request
 
 GENERIC_ANCHORS = {"click here", "here", "read more", "more", "learn more", "this", "link", "click", "go",
                    "this page", "details", "more info", "continue"}
@@ -41,6 +45,8 @@ class PageData:
     html_bytes: int = 0
     depth: int | None = None  # clicks from the start URL (None = found only in the sitemap)
     x_robots_tag: str = ""
+    block_reason: str = ""  # the response was a refusal or bot check, not the real page
+    retry_after: float = 0.0  # seconds the site asked us to wait (HTTP 429)
     title: str | None = None
     meta_description: str | None = None
     meta_robots: str = ""
@@ -114,6 +120,9 @@ class CrawlResult:
     image_status: dict[str, dict] = field(default_factory=dict)
     site: dict = field(default_factory=dict)  # site-level checks (headers, favicon, soft 404, SSL, ...)
     skipped_by_pattern: list[str] = field(default_factory=list)  # left out by the user's include/exclude patterns
+    block_reason: str = ""  # set when the site refused the crawler or could not be reached at all
+    stop_reason: str = ""  # why the crawl stopped before covering the whole site (page limit, time limit, refusal)
+    seconds: float = 0.0
 
 
 def normalize_url(url: str) -> str:
@@ -383,10 +392,49 @@ def url_matches(url: str, pattern: str) -> bool:
     return pattern.lower() in path.lower()
 
 
+ROBOTS_TOKEN = "OneStopSEO-Bot"
+LOC_RE = re.compile(r"<(?:\w+:)?loc>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</(?:\w+:)?loc>", re.S | re.I)
+# Pages a bot-protection service serves instead of the real page.
+CHALLENGE_MARKERS = ("cf-browser-verification", "challenge-platform", "cf_chl_", "<title>just a moment",
+                     "attention required! | cloudflare", "captcha-delivery.com", "px-captcha", "_incapsula_resource",
+                     "pardon our interruption", "request unsuccessful. incapsula", "/errors/validatecaptcha",
+                     "<title>access denied</title>", "sucuri website firewall", "ddos-guard", "awswafcookiedomainlist",
+                     "gokuprops", "/cdn-cgi/challenge-platform", "verify you are human")
+WAF_SERVERS = {"cloudflare": "Cloudflare", "akamaighost": "Akamai", "sucuri": "Sucuri", "ddos-guard": "DDoS-Guard",
+               "imperva": "Imperva", "awselb": "AWS"}
+
+
+def detect_block(status: int | None, headers, text: str) -> str:
+    """Why a response looks like the site refused an automated visitor ("" when it looks like a real page)."""
+    if status is None:
+        return ""
+    server = (headers.get("server") or "").lower()
+    via = next((name for key, name in WAF_SERVERS.items() if key in server), "")
+    if headers.get("cf-ray") and not via:
+        via = "Cloudflare"
+    low = (text or "")[:30000].lower()
+    challenge = any(m in low for m in CHALLENGE_MARKERS)
+    by = f" by {via}" if via else ""
+    if status == 429:
+        return f"the site is rate-limiting automated requests (HTTP 429{by})"
+    if status in (401, 403, 999) or (status == 503 and challenge):
+        what = "a bot check" if challenge else f"HTTP {status}"
+        return f"the site refused the crawler ({what}{by})"
+    if status in (200, 202) and challenge and len(low) < 60000:
+        return f"the site answered with a bot check instead of the page{by}"
+    if status == 202 and len(text or "") < 5000:
+        return "the site answered with an empty holding page (HTTP 202), usually a bot check"
+    return ""
+
+
 class Crawler:
+    """Polite same-site crawler: robots.txt rules and Crawl-delay, a few parallel requests, a page limit and a
+    time budget, so an audit finishes in about three minutes on any site. It always identifies itself as
+    OneStopSEO-Bot; when a site refuses automated visitors the crawl stops early and says so."""
+
     def __init__(self, max_pages: int | None = None, delay: float | None = None, check_links: bool = True,
                  include: list[str] | None = None, exclude: list[str] | None = None, sitemap_url: str = "",
-                 on_page=None, on_stage=None):
+                 on_page=None, on_stage=None, time_budget: float | None = None, workers: int | None = None):
         self.max_pages = max_pages or settings.crawl_max_pages
         self.delay = settings.crawl_delay_seconds if delay is None else delay
         self.check_links = check_links
@@ -395,10 +443,15 @@ class Crawler:
         self.sitemap_url = (sitemap_url or "").strip()
         self.on_page = on_page  # called after every crawled page: on_page(pages, queued)
         self.on_stage = on_stage  # called when the crawl moves to a new stage: on_stage(text)
+        self.time_budget = settings.crawl_time_budget_seconds if time_budget is None else time_budget
+        self.workers = max(1, workers or settings.crawl_workers)
         self.client = httpx.Client(
-            timeout=settings.crawl_timeout_seconds,
+            timeout=httpx.Timeout(settings.crawl_timeout_seconds, connect=8.0),
             follow_redirects=True,
-            headers={"User-Agent": settings.crawler_user_agent},
+            headers={"User-Agent": settings.crawler_user_agent,
+                     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                     "Accept-Language": "en-US,en;q=0.9"},
+            limits=httpx.Limits(max_connections=16, max_keepalive_connections=8),
             event_hooks={"request": [guard_request]},  # SSRF guard on every request and redirect hop
         )
 
@@ -412,7 +465,7 @@ class Crawler:
     def _load_robots_text(self, base: str) -> tuple[RobotFileParser, str, bool]:
         rp = RobotFileParser()
         try:
-            r = self.client.get(urljoin(base, "/robots.txt"))
+            r = self.client.get(urljoin(base, "/robots.txt"), timeout=10)
             if r.status_code == 200 and "html" not in r.headers.get("content-type", ""):
                 rp.parse(r.text.splitlines())
                 return rp, r.text[:20000], True
@@ -421,33 +474,42 @@ class Crawler:
         rp.parse([])  # no robots.txt -> everything allowed
         return rp, "", False
 
-    def _sitemap_urls(self, base: str, robots_txt: str) -> tuple[bool, list[str]]:
+    def _sitemap_urls(self, base: str, robots_txt: str, budget: float = 20.0) -> tuple[bool, list[str]]:
         """Read sitemap.xml (and sitemaps listed in robots.txt), following one level of sitemap indexes."""
         candidates = ([self.sitemap_url] if self.sitemap_url else []) + [urljoin(base, "/sitemap.xml")]
         candidates += [ln.split(":", 1)[1].strip() for ln in robots_txt.splitlines()
                        if ln.lower().startswith("sitemap:")]
         found, urls, seen = False, [], set()
         queue = list(dict.fromkeys(candidates))
-        while queue and len(seen) < 8 and len(urls) < 2000:
+        stop = time.monotonic() + budget
+        while queue and len(seen) < 8 and len(urls) < 2000 and time.monotonic() < stop:
             sm = queue.pop(0)
             if sm in seen:
                 continue
             seen.add(sm)
             try:
-                r = self.client.get(sm)
-            except httpx.HTTPError:
+                r = self.client.get(sm, timeout=10)
+            except (httpx.HTTPError, BlockedAddress):
                 continue
-            if r.status_code != 200 or "<" not in r.text[:300]:
+            if r.status_code != 200:
                 continue
+            body = r.content[:8_000_000]
+            if body[:2] == b"\x1f\x8b":  # a .xml.gz sitemap served as a raw gzip file
+                try:
+                    body = gzip.decompress(body)[:20_000_000]
+                except OSError:
+                    continue
+            text = body.decode("utf-8", "replace")
+            low = text[:5000].lower()
+            if "<urlset" not in low and "<sitemapindex" not in low:
+                continue  # not a sitemap (for example an HTML page served at /sitemap.xml)
             found = True
-            try:
-                soup = BeautifulSoup(r.content, "xml")
-            except Exception:  # noqa: BLE001 - a broken sitemap is reported as no URLs
-                continue
-            if soup.find("sitemapindex"):
-                queue += [loc.get_text(strip=True) for loc in soup.find_all("loc")][:10]
+            # A regular expression instead of an XML parser: sitemaps can be tens of megabytes.
+            locs = [html_lib.unescape(m.strip()) for m in LOC_RE.findall(text)]
+            if "<sitemapindex" in low:
+                queue += locs[:10]
             else:
-                urls += [loc.get_text(strip=True) for loc in soup.find_all("loc")]
+                urls += locs
         return found, list(dict.fromkeys(urls))[:2000]
 
     def fetch(self, url: str, host: str) -> PageData:
@@ -463,22 +525,27 @@ class Crawler:
             page.content_type = r.headers.get("content-type", "")
             page.x_robots_tag = r.headers.get("x-robots-tag", "").lower()
             page.html_bytes = len(r.content)
-            if r.status_code == 200 and "html" in page.content_type:
+            page.block_reason = detect_block(r.status_code, r.headers, r.text if "html" in page.content_type
+                                             or not page.content_type else "")
+            if r.status_code == 200 and "html" in page.content_type and not page.block_reason:
                 for k, v in parse_html(page.final_url, r.text, host).items():
                     setattr(page, k, v)
                 if not page.charset:
                     m = re.search(r"charset=([\w-]+)", page.content_type)
                     page.charset = m.group(1) if m else None
+            if r.status_code == 429:
+                ra = r.headers.get("retry-after", "")
+                page.retry_after = min(float(ra), 15.0) if ra.replace(".", "", 1).isdigit() else 5.0
         except httpx.HTTPError as e:
-            page.error = f"{type(e).__name__}: {e}"
+            page.error = f"{type(e).__name__}: {e}"[:300]
         return page
 
-    def _status(self, url: str) -> tuple[int | None, int | None, str]:
+    def _status(self, url: str, timeout: float = 8.0) -> tuple[int | None, int | None, str]:
         """HEAD (falling back to GET) a URL. Returns (status, content-length, error)."""
         try:
-            r = self.client.head(url)
+            r = self.client.head(url, timeout=timeout)
             if r.status_code in (403, 405, 501):
-                with self.client.stream("GET", url) as r2:
+                with self.client.stream("GET", url, timeout=timeout) as r2:
                     r = r2
             size = r.headers.get("content-length")
             return r.status_code, int(size) if size and size.isdigit() else None, ""
@@ -486,121 +553,253 @@ class Crawler:
             return None, None, "timeout"
         except httpx.HTTPError as e:
             return None, None, type(e).__name__
+        except BlockedAddress:
+            return None, None, "private address"
+
+    def _polite_status(self, url: str, delay: float = 0.0) -> tuple[int | None, int | None, str]:
+        """Status of a link on the audited site: keeps the crawl's pace, and after a 429 waits and tries once more."""
+        status, size, err = self._status(url)
+        if status == 429:
+            time.sleep(3.0)
+            status, size, err = self._status(url)
+        if delay:
+            time.sleep(delay)
+        return status, size, err
 
     def site_checks(self, start_url: str, home: PageData | None) -> dict:
-        """Site-level measurements: security headers, compression, favicon, soft 404, HTTPS/www, SSL."""
+        """Site-level measurements: security headers, compression, favicon, soft 404, HTTPS/www, SSL.
+        The requests run in parallel with short timeouts."""
         parsed = urlparse(start_url)
         base = f"{parsed.scheme}://{parsed.netloc}"
         host = parsed.hostname or ""
         out: dict = {"checked_at": datetime.now(timezone.utc).isoformat()}
-        try:
-            r = self.client.get(start_url)
-            h = {k.lower(): v for k, v in r.headers.items()}
-            out["headers"] = {k: h.get(k, "") for k in (
-                "strict-transport-security", "x-content-type-options", "x-frame-options",
-                "content-security-policy", "referrer-policy", "content-encoding", "cache-control", "server")}
-            out["final_scheme"] = urlparse(str(r.url)).scheme
-            out["home_bytes"] = len(r.content)
-        except httpx.HTTPError as e:
-            out["headers_error"] = type(e).__name__
-        # Favicon: <link rel=icon> on the homepage, else /favicon.ico.
-        has_icon = bool(home and home.has_icon_link)
-        try:
-            if not has_icon:
-                fr = self.client.get(urljoin(base, "/favicon.ico"))
-                has_icon = fr.status_code == 200 and "html" not in fr.headers.get("content-type", "")
-        except httpx.HTTPError:
-            pass
-        out["favicon"] = has_icon
-        # Soft 404: a made-up URL should return 404/410, not 200.
-        try:
-            fake = urljoin(base, f"/onestopseo-check-{int(time.time())}-not-a-real-page")
-            out["missing_page_status"] = self.client.get(fake).status_code
-        except httpx.HTTPError:
-            out["missing_page_status"] = None
-        if parsed.scheme == "https" and not _is_private_host(host):
+        T = 8.0
+
+        def headers():
             try:
-                hr = self.client.get(f"http://{parsed.netloc}{parsed.path or '/'}")
+                r = self.client.get(start_url, timeout=T)
+                h = {k.lower(): v for k, v in r.headers.items()}
+                out["headers"] = {k: h.get(k, "") for k in (
+                    "strict-transport-security", "x-content-type-options", "x-frame-options",
+                    "content-security-policy", "referrer-policy", "content-encoding", "cache-control", "server")}
+                out["final_scheme"] = urlparse(str(r.url)).scheme
+                out["home_bytes"] = len(r.content)
+            except httpx.HTTPError as e:
+                out["headers_error"] = type(e).__name__
+
+        def favicon():  # <link rel=icon> on the homepage, else /favicon.ico
+            has_icon = bool(home and home.has_icon_link)
+            try:
+                if not has_icon:
+                    fr = self.client.get(urljoin(base, "/favicon.ico"), timeout=T)
+                    has_icon = fr.status_code == 200 and "html" not in fr.headers.get("content-type", "")
+            except httpx.HTTPError:
+                pass
+            out["favicon"] = has_icon
+
+        def soft404():  # a made-up URL should return 404/410, not 200
+            try:
+                fake = urljoin(base, f"/onestopseo-check-{int(time.time())}-not-a-real-page")
+                out["missing_page_status"] = self.client.get(fake, timeout=T).status_code
+            except httpx.HTTPError:
+                out["missing_page_status"] = None
+
+        def http_redirect():
+            try:
+                hr = self.client.get(f"http://{parsed.netloc}{parsed.path or '/'}", timeout=T)
                 out["http_redirects_to_https"] = str(hr.url).startswith("https://")
             except httpx.HTTPError:
                 out["http_redirects_to_https"] = None
-            out["ssl_days_left"] = ssl_days_left(host)
-        if not _is_private_host(host) and host.count(".") >= 1:
+
+        def ssl_check():
+            out["ssl_days_left"] = ssl_days_left(host, timeout=T)
+
+        def www_variant():
             alt = host[4:] if host.startswith("www.") else "www." + host
             try:
-                ar = self.client.get(f"{parsed.scheme}://{alt}/")
+                ar = self.client.get(f"{parsed.scheme}://{alt}/", timeout=T)
                 final_host = (urlparse(str(ar.url)).hostname or "").lower()
                 out["www_variant"] = {"host": alt, "status": ar.status_code,
                                       "redirects_to_main": final_host == host.lower()}
-            except httpx.HTTPError:
+            except (httpx.HTTPError, BlockedAddress):
                 out["www_variant"] = {"host": alt, "status": None, "redirects_to_main": None}
+
+        jobs = [headers, favicon, soft404]
+        if parsed.scheme == "https" and not _is_private_host(host):
+            jobs += [http_redirect, ssl_check]
+        if not _is_private_host(host) and host.count(".") >= 1:
+            jobs.append(www_variant)
+        with ThreadPoolExecutor(len(jobs)) as pool:
+            list(pool.map(lambda f: f(), jobs))
         return out
 
+    def _open_start(self, start_url: str, host: str) -> PageData:
+        """Fetch the start page. If the address does not connect, try the www / non-www and http variants
+        a visitor would reach (example.com -> www.example.com), and continue from the one that works."""
+        home = self.fetch(start_url, host)
+        if not home.error or "ConnectError" not in home.error and "ConnectTimeout" not in home.error:
+            return home
+        p = urlparse(start_url)
+        alt_host = p.netloc[4:] if p.netloc.startswith("www.") else "www." + p.netloc
+        for alt in (f"{p.scheme}://{alt_host}{p.path or '/'}", f"http://{p.netloc}{p.path or '/'}"):
+            try:
+                page = self.fetch(alt, host)
+            except BlockedAddress:
+                continue
+            if not page.error:
+                page.url = start_url  # keep the address the user gave as the crawl root
+                return page
+        return home
+
     def crawl(self, start_url: str) -> CrawlResult:
+        started = time.monotonic()
+        deadline = started + self.time_budget
         start_url = normalize_url(start_url)
         parsed = urlparse(start_url)
         host = parsed.netloc.lower().removeprefix("www.")
         base = f"{parsed.scheme}://{parsed.netloc}"
         self._stage("Reading robots.txt and the sitemap")
         robots, robots_text, robots_found = self._load_robots_text(base)
-        sitemap_found, sitemap_urls = self._sitemap_urls(base, robots_text)
+        ua = settings.crawler_user_agent
+        crawl_delay = robots.crawl_delay(ROBOTS_TOKEN) or 0
+        delay = max(self.delay, float(crawl_delay))
+        workers = 1 if delay >= 1 else self.workers
         self._stage("Crawling pages")
 
-        queue: list[tuple[str, int | None]] = [(start_url, 0)]
+        pages: list[PageData] = []
+        blocked, crawled, skipped = [], set(), []
+        block_reason, stop_reason = "", ""
+        home = None
+        if robots.can_fetch(ua, start_url):
+            home = self._open_start(start_url, host)
+            home.depth = 0
+            pages.append(home)
+            crawled.add(start_url)
+            if home.block_reason:
+                block_reason = home.block_reason
+            elif home.error:
+                block_reason = f"the site could not be reached ({home.error.split(':')[0]})"
+        else:
+            blocked.append(start_url)
+            block_reason = "robots.txt does not allow OneStopSEO-Bot to crawl the start page"
+        if self.on_page and pages:
+            self.on_page(pages, 0)
+
+        if block_reason:
+            # Nothing more can be measured honestly: stop here instead of collecting error pages.
+            return CrawlResult(start_url, pages, robots_found, False, blocked, {p.url: p.status_code for p in pages},
+                               robots_txt=robots_text, crawl_complete=False, block_reason=block_reason,
+                               stop_reason=block_reason, seconds=round(time.monotonic() - started, 1))
+
+        sitemap_found, sitemap_urls = self._sitemap_urls(base, robots_text, budget=min(20.0, self.time_budget / 4))
         seen = {start_url}
+        queue: list[tuple[str, int | None]] = []
+        for link in home.internal_links:
+            if link not in seen and not urlparse(link).path.lower().endswith(SKIP_EXTENSIONS):
+                seen.add(link)
+                queue.append((link, 1))
         # Sitemap URLs are queued after linked pages, so link-discovered pages keep their click depth.
         sitemap_queue = [u for u in sitemap_urls if _same_site(u, host) and u not in seen]
-        pages, blocked, crawled, skipped = [], [], set(), []
-        ua = settings.crawler_user_agent
-        while (queue or sitemap_queue) and len(pages) < self.max_pages:
-            url, depth = queue.pop(0) if queue else (sitemap_queue.pop(0), None)
-            if url in crawled or url in blocked or url in skipped:
-                continue
-            seen.add(url)
-            if url != start_url and not self._wanted(url):
-                skipped.append(url)
-                continue
-            if not robots.can_fetch(ua, url):
-                blocked.append(url)
-                continue
-            page = self.fetch(url, host)
-            page.depth = depth
-            pages.append(page)
-            crawled.add(url)
-            for link in page.internal_links:
-                if link not in seen and not urlparse(link).path.lower().endswith(SKIP_EXTENSIONS):
-                    seen.add(link)
-                    queue.append((link, None if depth is None else depth + 1))
-            if self.on_page:
-                self.on_page(pages, len(queue) + len(sitemap_queue))
-            if self.delay:
-                time.sleep(self.delay)
-        complete = not queue and not [u for u in sitemap_queue if u not in crawled and u not in skipped]
-        if self.check_links:
-            self._stage("Checking links, images and site settings")
+        refused_streak = 0
+        retried: set[str] = set()  # pages answered with 429 get one more try after the pause the site asked for
+        with ThreadPoolExecutor(workers) as pool:
+            while (queue or sitemap_queue) and len(pages) < self.max_pages:
+                if time.monotonic() >= deadline:
+                    stop_reason = f"time limit ({int(self.time_budget)} s) reached"
+                    break
+                batch: list[tuple[str, int | None]] = []
+                while (queue or sitemap_queue) and len(batch) < workers and len(pages) + len(batch) < self.max_pages:
+                    url, depth = queue.pop(0) if queue else (sitemap_queue.pop(0), None)
+                    if url in crawled or url in blocked or url in skipped:
+                        continue
+                    seen.add(url)
+                    if not self._wanted(url):
+                        skipped.append(url)
+                        continue
+                    if not robots.can_fetch(ua, url):
+                        blocked.append(url)
+                        continue
+                    crawled.add(url)
+                    batch.append((url, depth))
+                if not batch:
+                    continue
+                results = list(pool.map(lambda item: self.fetch(item[0], host), batch))
+                pause = 0.0
+                for (url, depth), page in zip(batch, results):
+                    if page.status_code == 429 and url not in retried:
+                        retried.add(url)
+                        crawled.discard(url)
+                        queue.insert(0, (url, depth))
+                        pause = max(pause, page.retry_after or 5.0)
+                        continue
+                    page.depth = depth
+                    pages.append(page)
+                    refused_streak = refused_streak + 1 if page.status_code in (403, 429, 999) else 0
+                    pause = max(pause, page.retry_after or 0)
+                    for link in page.internal_links:
+                        if link not in seen and not urlparse(link).path.lower().endswith(SKIP_EXTENSIONS):
+                            seen.add(link)
+                            queue.append((link, None if depth is None else depth + 1))
+                    if self.on_page:
+                        self.on_page(pages, len(queue) + len(sitemap_queue))
+                if refused_streak >= 6:
+                    stop_reason = (f"the site started refusing requests after {len(pages) - refused_streak} pages "
+                                   f"(HTTP {pages[-1].status_code})")
+                    break
+                if pause:  # HTTP 429: slow down to one request at a time, as the site asked
+                    workers = 1
+                    time.sleep(min(pause, max(0.0, deadline - time.monotonic())))
+                elif delay:
+                    time.sleep(delay)
+        complete = not stop_reason and not queue and not [
+            u for u in sitemap_queue if u not in crawled and u not in skipped and u not in blocked]
+        if not complete and not stop_reason and len(pages) >= self.max_pages:
+            stop_reason = f"page limit ({self.max_pages}) reached"
 
         link_status: dict[str, int | None] = {p.url: p.status_code for p in pages}
         external_status: dict = {}
         image_status: dict = {}
+        site: dict = {}
         if self.check_links:
-            # Internal links that were discovered but not crawled (bounded).
-            unchecked = [u for u in seen if u not in link_status and robots.can_fetch(ua, u)][:100]
-            for u in unchecked:
-                link_status[u] = self._status(u)[0]
-            # External links and images (bounded samples).
+            self._stage("Checking links, images and site settings")
+            check_budget = settings.crawl_check_budget_seconds
+            # Internal links that were discovered but not crawled, external links and images (bounded samples).
+            unchecked = [u for u in seen if u not in link_status and robots.can_fetch(ua, u)][:80]
             ext = sorted({u for p in pages for u in p.external_links})[:50]
-            for u in ext:
-                status, _, err = self._status(u)
-                external_status[u] = status if status is not None else err
             imgs = sorted({u for p in pages for u in p.image_urls})[:60]
-            for u in imgs:
-                status, size, err = self._status(u)
-                image_status[u] = {"status": status, "bytes": size, "error": err}
-        site = self.site_checks(start_url, pages[0] if pages else None) if self.check_links else {}
+            # Links on the audited site get the same gentle pace as the crawl; other hosts are checked 8 at a time.
+            own_pool = ThreadPoolExecutor(workers)
+            pool = ThreadPoolExecutor(8)
+            site_pool = ThreadPoolExecutor(1)
+            checks_started = time.monotonic()
+            site_future = site_pool.submit(self.site_checks, start_url, home)
+            futures = {own_pool.submit(self._polite_status, u, delay): ("int", u) for u in unchecked}
+            futures.update({pool.submit(self._status, u): (kind, u)
+                            for kind, u in [("ext", u) for u in ext] + [("img", u) for u in imgs]})
+            done, _ = wait(futures, timeout=check_budget)
+            for f in done:
+                kind, u = futures[f]
+                status, size, err = f.result()
+                if kind == "int":
+                    link_status[u] = status
+                elif kind == "ext":
+                    external_status[u] = status if status is not None else err
+                else:
+                    image_status[u] = {"status": status, "bytes": size, "error": err}
+            pool.shutdown(wait=False, cancel_futures=True)
+            own_pool.shutdown(wait=False, cancel_futures=True)
+            try:
+                site = site_future.result(timeout=max(5.0, check_budget - (time.monotonic() - checks_started)))
+            except FuturesTimeout:
+                site = {"checked_at": datetime.now(timezone.utc).isoformat(), "headers_error": "timeout"}
+            site_pool.shutdown(wait=False, cancel_futures=True)
+            if len(done) < len(futures):
+                site["checks_not_finished"] = len(futures) - len(done)
         return CrawlResult(start_url, pages, robots_found, sitemap_found, blocked, link_status,
                            robots_txt=robots_text, sitemap_urls=sitemap_urls, crawl_complete=complete,
                            external_status=external_status, image_status=image_status, site=site,
-                           skipped_by_pattern=skipped)
+                           skipped_by_pattern=skipped, stop_reason=stop_reason,
+                           seconds=round(time.monotonic() - started, 1))
 
     def _wanted(self, url: str) -> bool:
         if any(url_matches(url, p) for p in self.exclude):

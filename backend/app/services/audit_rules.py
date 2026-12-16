@@ -177,12 +177,24 @@ def _site_issues(result: CrawlResult) -> list[dict]:
     return issues
 
 
+NOT_CHECKED_STATUS = 429  # Too Many Requests: the site asked the crawler to slow down
+
+
+def not_checked(result: CrawlResult) -> dict:
+    """Pages and links the site would not let the crawler check (rate limits, bot checks)."""
+    pages = [p.url for p in result.pages if p.status_code == NOT_CHECKED_STATUS or p.block_reason]
+    links = [u for u, s in result.link_status.items() if s == NOT_CHECKED_STATUS and u not in pages]
+    return {"pages": len(pages), "links": len(links), "examples": (pages + links)[:5]}
+
+
 def run_audit(result: CrawlResult) -> list[dict]:
     issues = _site_issues(result)
     titles, descs, bodies = defaultdict(list), defaultdict(list), defaultdict(list)
     html_pages = []
     redirected = {p.url: p.final_url for p in result.pages if p.redirected}
     for p in result.pages:
+        if p.status_code == 429 or p.block_reason:
+            continue  # the site refused or rate-limited the crawler: not checked, and not the page's fault
         if p.error:
             issues.append(issue(p.url, "fetch_error", p.error))
             continue
@@ -333,7 +345,8 @@ def run_audit(result: CrawlResult) -> list[dict]:
                 issues.append(issue(u, "duplicate_content", f"Same text as {', '.join(x for x in urls if x != u)[:300]}"))
 
     # Broken internal links: report on the page that contains the link.
-    broken = {u for u, s in result.link_status.items() if s is None or s >= 400}
+    # 429 means the site rate-limited the checker, so the link was not really checked.
+    broken = {u for u, s in result.link_status.items() if s is None or (s >= 400 and s != NOT_CHECKED_STATUS)}
     for p in html_pages:
         for link in p.internal_links:
             if link in broken:
@@ -347,6 +360,8 @@ def run_audit(result: CrawlResult) -> list[dict]:
     linked = {u.rstrip("/") for p in html_pages for u in p.internal_links}
     for u in result.sitemap_urls:
         p = by_url.get(u)
+        if p and (p.status_code == NOT_CHECKED_STATUS or p.block_reason):
+            continue
         if p and (p.error or (p.status_code or 0) >= 400 or p.redirected):
             issues.append(issue(u, "sitemap_url_error",
                                 p.error or (f"Status {p.status_code}" if (p.status_code or 0) >= 400

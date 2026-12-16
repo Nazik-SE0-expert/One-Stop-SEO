@@ -9,6 +9,7 @@ A workflow is an ordered list of agent steps. The orchestrator:
 Workflows run in a background thread pool so the API stays responsive.
 """
 import re
+import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -415,15 +416,36 @@ def run_workflow(task_id: int) -> None:
         db.commit()
         LIVE_PROGRESS.pop(task_id, None)
     except Exception as e:  # noqa: BLE001
-        db.rollback()
-        LIVE_PROGRESS.pop(task_id, None)
-        wf = db.get(Task, task_id)
-        if wf:
-            wf.status, wf.error, wf.finished_at = "failed", f"Orchestrator error: {e}", _now()
-            db.commit()
         traceback.print_exc()
+        LIVE_PROGRESS.pop(task_id, None)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        _mark_failed(task_id, f"Orchestrator error: {e}")
     finally:
         db.close()
+
+
+def _mark_failed(task_id: int, message: str, attempts: int = 5) -> None:
+    """Record a crashed workflow (and its unfinished steps) as failed, in a fresh session and with retries, so a
+    task is never left showing "running" after its thread has stopped."""
+    for n in range(attempts):
+        db = SessionLocal()
+        try:
+            wf = db.get(Task, task_id)
+            if wf is None:
+                return
+            for t in [wf, *db.scalars(select(Task).where(Task.parent_id == task_id, Task.status == "running"))]:
+                t.status, t.finished_at = "failed", _now()
+                t.error = t.error or message[:2000]
+            db.commit()
+            return
+        except Exception:  # noqa: BLE001 - for example the database is busy: wait and try again
+            db.rollback()
+            time.sleep(2 * (n + 1))
+        finally:
+            db.close()
 
 
 def refresh_workflow_status(db, task_id: int) -> None:

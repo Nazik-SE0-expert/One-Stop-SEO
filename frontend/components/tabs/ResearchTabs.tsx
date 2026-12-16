@@ -32,7 +32,7 @@ type AuditSummary = {
   issues_by_severity: Record<string, number>; robots_txt_found: boolean; sitemap_found: boolean; crawled_at: string;
   blocked_by_robots: number; checks_run?: number; avg_response_ms?: number | null; ssl_days_left?: number | null;
   sitemap_urls?: number; external_links_checked?: number; images_checked?: number; crawl_complete?: boolean;
-  start_url?: string; skipped_by_pattern?: number; patterns?: { include: string[]; exclude: string[]; sitemap_url: string };
+  start_url?: string; skipped_by_pattern?: number; stop_reason?: string; crawl_seconds?: number; not_checked_rate_limited?: { pages: number; links: number }; patterns?: { include: string[]; exclude: string[]; sitemap_url: string };
 };
 type Live = { task_id: number | null; status: string | null; error?: string;
   live: { stage: string; done: number; total: number; queued?: number; graph?: { nodes: [string, number | null, number | null][]; edges: [number, number][] } } | null };
@@ -108,7 +108,7 @@ export function AuditTab({ project }: { project: Project }) {
             Also run Google PageSpeed (Core Web Vitals; sends the start URL to Google)</label>
         </details>
         <ErrorText error={startErr} />
-        <p className="mt-2 text-xs text-slate-500">The crawler respects robots.txt, waits between requests, and only visits pages on this site.</p>
+        <p className="mt-2 text-xs text-slate-500">Most audits finish in 1 to 3 minutes: pages are crawled for at most 2 minutes, then links, images and site settings are checked in parallel. The crawler identifies itself as OneStopSEO-Bot, respects robots.txt and Crawl-delay, slows down when a site asks it to, and only visits pages on this site.</p>
       </Card>
 
       {running && (
@@ -120,9 +120,9 @@ export function AuditTab({ project }: { project: Project }) {
           {lg && lg.nodes.length > 0
             ? <SiteGraph nodes={lg.nodes.map(([path, status, depth]) => ({ path, status, depth }))} edges={lg.edges} height={360} />
             : <p className="text-sm text-slate-500">The graph appears as soon as the first page is crawled.</p>}
-          <p className="mt-2 text-xs text-slate-500">Live from the crawler: every dot is a page actually fetched, every line a link found on it.</p>
+          <p className="mt-2 text-xs text-slate-500">Live from the crawler: every dot is a page actually fetched, every line a link found on it. Crawling stops after 2 minutes or at the page limit, whichever comes first.</p>
         </Card>)}
-      {live?.status === "failed" && live.error && <ErrorText error={`The last audit failed: ${live.error}`} />}
+      {live?.status === "failed" && live.error && <ErrorText error={`The last audit did not finish. ${live.error}${s ? " The results below are from the previous audit." : ""}`} />}
       {s && (
         <div className="grid gap-4 sm:grid-cols-4">
           {[["Health score", s.health_score ?? "n/a"], ["Pages crawled", s.pages_crawled], ["Issues", s.issues_total],
@@ -132,11 +132,11 @@ export function AuditTab({ project }: { project: Project }) {
             </div>
           ))}
           <p className="text-xs text-slate-500 sm:col-span-4">
-            <DataLabel label="measured" /> {s.start_url && <><b>{s.start_url}</b> · </>}Crawled {fmtDate(s.crawled_at)}{s.crawl_complete === false && " (page limit reached: partial crawl)"}. robots.txt {s.robots_txt_found ? "found" : "missing"},
+            <DataLabel label="measured" /> {s.start_url && <><b>{s.start_url}</b> · </>}Crawled {fmtDate(s.crawled_at)}{s.crawl_complete === false && ` (partial crawl: ${s.stop_reason || "page limit reached"})`}{s.crawl_seconds != null && ` in ${Math.round(s.crawl_seconds)} s`}. robots.txt {s.robots_txt_found ? "found" : "missing"},
             sitemap {s.sitemap_found ? `found (${s.sitemap_urls ?? 0} URLs)` : "missing"}, {s.blocked_by_robots} URL(s) skipped by robots.txt
             {s.avg_response_ms != null && `, average response ${s.avg_response_ms} ms`}{s.ssl_days_left != null && `, SSL valid for ${s.ssl_days_left} more days`}
             {s.external_links_checked != null && `, ${s.external_links_checked} external links and ${s.images_checked} images checked`}
-            {!!s.skipped_by_pattern && `, ${s.skipped_by_pattern} URL(s) left out by your patterns`}. {s.health_score_note}
+            {!!s.skipped_by_pattern && `, ${s.skipped_by_pattern} URL(s) left out by your patterns`}{!!(s.not_checked_rate_limited?.pages || s.not_checked_rate_limited?.links) && `. The site rate-limited the crawler, so ${s.not_checked_rate_limited.pages} page(s) and ${s.not_checked_rate_limited.links} link(s) were not checked (not counted as errors)`}. {s.health_score_note}
           </p>
         </div>
       )}
