@@ -769,7 +769,9 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
 
   return (
     <Card title={<span>{d.title_tag || a.target} <DataLabel label={p.label?.data_label === "heuristic" ? "heuristic" : "ai"} /></span>}
-      actions={<Button variant="secondary" onClick={() => setOpen(!open)}>{open ? "Hide" : "Open"}</Button>}>
+      actions={<div className="flex gap-2">
+        <Button onClick={() => download("pdf")} disabled={dirty}>Download PDF</Button>
+        <Button variant="secondary" onClick={() => setOpen(!open)}>{open ? "Hide" : "Open"}</Button></div>}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
         <span className={`rounded px-2 py-0.5 font-semibold ${p.label?.data_label === "heuristic" ? "bg-amber-50 text-amber-800" : "bg-violet-50 text-violet-800"}`}>{p.label?.text ?? "AI-generated"}</span>
         {p.label?.edited_by_user && <span>edited by you {fmtDate((p.label as Label & { edited_at?: string }).edited_at)}</span>}
@@ -791,7 +793,11 @@ function DraftCard({ a, onChange, initialOpen = false }: { a: Approval; onChange
             <div className="flex gap-1 text-sm">{(["article", "edit"] as const).map((v) => (
               <button key={v} onClick={() => setView(v)} className={`rounded-md px-3 py-1.5 ${view === v ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`}>
                 {v === "article" ? "Content" : "Edit"}</button>))}
-              <button className="ml-auto rounded-md bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200" onClick={() => navigator.clipboard.writeText(markdown)}>Copy content</button></div>
+              <button className="ml-auto rounded-md bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200" onClick={() => navigator.clipboard.writeText(markdown)}>Copy content</button>
+              <button disabled={dirty} title={dirty ? "Save your edits first" : undefined} onClick={() => download("pdf")}
+                className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white hover:bg-black disabled:opacity-50">PDF</button>
+              <button disabled={dirty} title={dirty ? "Save your edits first" : undefined} onClick={() => download("docx")}
+                className="rounded-md bg-slate-100 px-3 py-1.5 text-slate-700 hover:bg-slate-200 disabled:opacity-50">Word</button></div>
             {view === "article" ? <ArticlePreview d={d} /> : <>
             <Field label={`Title tag (${d.title_tag.length}/60)`}><input className={inputCls} value={d.title_tag} onChange={set("title_tag")} disabled={!pending} /></Field>
             <Field label={`Meta description (${d.meta_description.length}/160)`}><textarea className={inputCls} rows={2} value={d.meta_description} onChange={set("meta_description")} disabled={!pending} /></Field>

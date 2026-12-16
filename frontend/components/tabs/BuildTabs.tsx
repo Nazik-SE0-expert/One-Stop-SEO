@@ -117,8 +117,16 @@ export function ContentTab({ project }: { project: Project }) {
   const [open, setOpen] = useState<number | null>(null);
   const [runs, setRuns] = useState(0);
   const [focus, setFocus] = useState<number | null>(null);
+  const [dlErr, setDlErr] = useState("");
+  const getBrief = (id: number, title: string, fmt: "pdf" | "docx" | "md") => {
+    setDlErr("");
+    const name = (title || "content-brief").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "content-brief";
+    download(`/api/results/${id}/export?format=${fmt}`, `${name}.${fmt}`)
+      .catch((e) => setDlErr(e instanceof Error ? e.message : "Download failed"));
+  };
   return (
     <div className="space-y-4">
+      <ErrorText error={dlErr} />
       <ResearchWriteCard project={project} onDone={() => setRuns((n) => n + 1)}
         onOpen={(id) => { setFocus(id); setRuns((n) => n + 1); setTimeout(() => document.getElementById("drafts")?.scrollIntoView({ behavior: "smooth" }), 300); }} />
       <div id="drafts" className="scroll-mt-4"><h2 className="mb-2 text-lg font-bold text-slate-900">Your drafts</h2>
@@ -143,7 +151,9 @@ export function ContentTab({ project }: { project: Project }) {
       <ValidationReport key={res.data?.[0]?.id ?? 0} projectId={project.id} />
       {res.data?.map((r) => (
         <Card key={r.id} title={<span>{r.output.title} <DataLabel label="ai" /></span>}
-          actions={<Button variant="secondary" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide" : "Show"}</Button>}>
+          actions={<div className="flex gap-2">
+            <Button onClick={() => getBrief(r.id, r.output.title, "pdf")}>Download PDF</Button>
+            <Button variant="secondary" onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Hide" : "Show"}</Button></div>}>
           <p className="text-xs text-slate-500">Topic: {r.output.topic} · intent: {r.output.intent ?? "n/a"} · {fmtDate(r.created_at)}</p>
           {open === r.id && (
             <div className="mt-3 grid gap-4 lg:grid-cols-2">
@@ -156,7 +166,9 @@ export function ContentTab({ project }: { project: Project }) {
               </div>
               <div>
                 <div className="mb-1 flex justify-between text-sm"><b>Draft</b>
-                  <button className="text-blue-700" onClick={() => navigator.clipboard.writeText(r.output.draft_markdown)}>Copy</button></div>
+                  <span className="flex gap-3"><button className="text-blue-700" onClick={() => navigator.clipboard.writeText(r.output.draft_markdown)}>Copy</button>
+                    {(["pdf", "docx", "md"] as const).map((f) => (
+                      <button key={f} className="text-blue-700" onClick={() => getBrief(r.id, r.output.title, f)}>{{ pdf: "PDF", docx: "Word", md: "Markdown" }[f]}</button>))}</span></div>
                 <pre className="max-h-[500px] overflow-auto whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{r.output.draft_markdown}</pre>
               </div>
             </div>

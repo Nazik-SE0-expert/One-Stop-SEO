@@ -213,3 +213,46 @@ def write_from_outline(body: OutlineIn, user: User = Depends(get_current_user), 
     log_action(db, "write_from_outline", f"from #{src.id}", user.id, project.id)
     orchestrator.submit(task.id)
     return {"id": task.id, "status": task.status}
+
+
+def brief_to_draft(o: dict) -> dict:
+    """A content brief and its draft in the article shape the exporters use: brief notes first, then the draft."""
+    title = str(o.get("title") or o.get("topic") or "Content brief")
+    notes = ["## Content brief", f"**Topic:** {o.get('topic', '')}"]
+    if o.get("intent"):
+        notes.append(f"**Search intent:** {o['intent']}")
+    if o.get("target_keyword"):
+        notes.append(f"**Target keyword:** {o['target_keyword']}")
+    if o.get("related_keywords"):
+        notes.append("**Related keywords:** " + ", ".join(map(str, o["related_keywords"])))
+    for head, key, mark in (("Outline", "outline", "1."), ("Questions to answer", "questions", "-"),
+                            ("Internal link ideas", "internal_links", "-")):
+        items = [str(x) for x in o.get(key) or [] if str(x).strip()]
+        if items:
+            notes.append(f"### {head}\n" + "\n".join(f"{mark} {x}" for x in items))
+    draft = str(o.get("draft_markdown") or "").strip()
+    lines = draft.splitlines()
+    if lines and lines[0].startswith("# "):  # the title is already the document heading
+        draft = "\n".join(lines[1:]).strip()
+    return {"title_tag": title, "h1": title, "meta_description": str(o.get("meta_description") or ""),
+            "direct_answer": "", "body_markdown": "\n\n".join(notes) + "\n\n## Draft\n\n" + draft, "faq": []}
+
+
+@router.get("/results/{result_id}/export")
+def export_brief(result_id: int, format: str = "pdf", user: User = Depends(get_current_user),
+                 db: Session = Depends(get_db)):
+    """Download a content brief and draft as PDF, Word, HTML or Markdown."""
+    r = db.get(AgentResult, result_id)
+    if not r or r.result_type != "content_brief":
+        raise HTTPException(404, "Content brief not found")
+    get_owned_project(r.project_id, user, db)
+    d = brief_to_draft(r.output or {})
+    name = content_export.slugify(d["h1"])
+    makers = {"pdf": (content_export.to_pdf, "application/pdf"),
+              "docx": (content_export.to_docx, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+              "html": (content_export.to_html, "text/html; charset=utf-8"),
+              "md": (content_export.to_markdown, "text/markdown; charset=utf-8")}
+    if format not in makers:
+        raise HTTPException(422, "format must be pdf, docx, html or md")
+    make, mime = makers[format]
+    return Response(make(d), media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}.{format}"'})
