@@ -11,6 +11,7 @@ A module is marked **verified** only after it was run with a real input in the b
 | R2 Content Writer | **done** | Browser, real draft ("group desert safari dubai", 5 readable top pages): live score 73 vs competitor average 45; excluding a competitor recalculates terms and target, re-including restores them; cutting the text drops the score to 33. Outline review shows the real 9-section outline. No page errors, desktop and mobile. 134 backend tests (5 new). |
 | R3 Keyword Research | **done** (Search Console moves to R7) | Browser, owner's real results (347 keywords): saved a keyword, mapped it to one of the 39 crawled site pages, reloaded (list and mapping came back from the server), opened "Write content" (Content Writer prefilled). Test keywords removed afterwards. 136 backend tests (2 new). |
 | R4 Website Audit + WordPress | **done** (live WordPress site not available to test) | Browser, as a brand-new user with no project: typed desertelitesafaris.com, started the audit, watched real progress (robots/sitemap → 2…19 of 20 pages → link checks) with the graph growing, then results: 20 pages, 287 links, 59 issues, 6 quick wins, Options A/B. 140 backend tests (6 new). |
+| R4b Audit on any site + all sections re-tested | **done** | Crawler run on 22 real sites, 9 sections run through the live API on 6 sites (before and after the fixes), real audits in the browser on 4 sites, every page opened for errors. Details below. 149 backend tests (9 new). |
 | R5 Design Suggester | to do | |
 | R6 AI Visibility | to do | |
 | R7 Local SEO + GBP | to do | |
@@ -110,3 +111,50 @@ A module is marked **verified** only after it was run with a real input in the b
 - **Bug fixed:** two sibling components used the same React key (both counters started at 0), which left stale copies of the results on screen.
 - **Real finding on the demo site:** 18 pages link to `?page_id=27`, which returns 404, so one deleted page is linked from the menu or footer.
 - **Not verified live:** WordPress connect, apply and rollback ran against a fake WordPress in tests only. No real WordPress site with an application password was available.
+
+## R4b details: the audit on any site, and every section re-tested (2026-12-15)
+User report: the audit worked for one site only, and should give results within 3 to 4 minutes; other sections also failing.
+
+**What was wrong (measured on 22 real sites before the fix):**
+
+| Problem | Evidence |
+|---|---|
+| Too slow | 3 to 7 minutes per site. Links, images and site settings were checked one at a time, 2 to 4 minutes on their own |
+| Blocked sites wasted minutes | medium.com answered 403 (Cloudflare bot check) to all 50 pages and still took 2.5 min; Amazon's AWS WAF page was treated as a real page |
+| Rate limits counted as site errors | dawn.com rate-limited the crawler (HTTP 429); those pages and 82 links were reported as "HTTP error" and "broken link", health score 0 |
+| "database is locked" | Two audits finishing together: one failed while saving. A crashed run could stay "running" for ever |
+| Long write transactions | Backlinks, Competitor analysis and website content deleted old rows, then crawled or called the AI for up to 30 s while holding the database lock |
+| Hidden reasons | Every other section showed only "All steps failed: <agent>"; skipped steps showed "completed" with no reason |
+| Wrong results | GEO scored the Cloudflare refusal page (30/100) as if it were the site; Design said "reference read" after a 403; Monitoring reported "100 new, 100 fixed" because two crawls of a big site covered different pages |
+
+**What changed:**
+- **Crawler** (`services/crawler.py`):
+  - 4 parallel requests (1 when robots.txt asks for a Crawl-delay of 1 s or more).
+  - 2-minute crawl budget, then links, images and site settings checked in parallel within 40 s.
+  - Fast sitemap reading (text scan, .gz supported).
+  - The www / non-www / http variant is tried when the address does not connect.
+- **Blocked sites:** bot checks (Cloudflare, AWS WAF, Akamai, Imperva, Sucuri, DDoS-Guard), refusals, robots.txt and unreachable sites stop the audit within seconds. The message says what happened and how the site owner can allow `OneStopSEO-Bot`. The previous results are kept.
+  - The crawler always identifies itself and is never disguised as a browser.
+- **Rate limits:** after HTTP 429 the crawler waits as asked, slows to one request at a time and retries once. Links on the site are checked at the crawl's pace. Pages and links it still could not check are counted as "not checked", never as site errors.
+- **Database:** SQLite WAL mode and a 30 s busy timeout. Slow work now runs before the write, so each write is one short transaction. A crashed run is always marked failed, with retries.
+  - A diagnostic logs any write transaction held longer than 10 s and where it was opened. The last load test logged none.
+- **Every section:** shows each step's own failure reason, and why a step was skipped.
+  - GEO and Design refuse to score or design from a site they could not read.
+  - Monitoring compares only pages both crawls checked.
+  - On-page defaults to the live site when no website was built.
+
+**Results after the fix (real sites):**
+
+| Test | Result |
+|---|---|
+| Crawler on 22 sites at once | Every site under 3 min, even with all 22 sharing one machine. Blocked, unreachable or robots-forbidden sites (medium, nytimes, facebook, a non-existent domain) stop in 2 to 5 s with the reason |
+| Browser audits | dawn.com 51 s (health 67, was 0), stripe.com 73 s, w3schools.com 41 s, medium.com explained in 8 s; live progress page by page, no page errors |
+| Worst case, 300-page limit | bbc.com 300 pages in 132 s; dawn.com (rate-limits) stopped by the 2-minute limit at 97 pages, 164 s in total |
+| 9 sections on 6 sites, run concurrently | No database errors on the final run. Audit, On-page, GEO, Design, Backlinks, Competitors, Keyword explorer and Monitoring all completed or explained why not |
+| Other sections | Keyword research, Keyword explorer, Local keywords, Local SEO, Leads, AI visibility (2 questions), Backlinks (2 prospects) and a content brief all completed with real data |
+| Every page opened | 24 pages, no page errors (the bare /projects address now redirects to the dashboard) |
+
+**Still limited, honestly:**
+- Sites that block automated visitors cannot be audited until the owner allows OneStopSEO-Bot.
+- Very slow or rate-limiting sites get a partial crawl inside the time limit; the summary says why it stopped.
+- Rank grid and competitor keyword gaps need DataForSEO (paid), so they say so instead of running.
