@@ -62,7 +62,7 @@ export default function WordPressFix({ project }: { project: Project }) {
                 <ul className="mt-1 list-disc space-y-1 pl-5">
                   <li><b>&quot;did not receive the login&quot;</b>: the web server removes the Authorization header. Add <code className="rounded bg-slate-100 px-1">SetEnvIf Authorization &quot;(.*)&quot; HTTP_AUTHORIZATION=$1</code> to the site&apos;s <code>.htaccess</code> (above the WordPress block), or ask the host to pass it to PHP.</li>
                   <li><b>&quot;refused&quot;</b>: the username or application password is wrong. Create a new application password and paste it again.</li>
-                  <li><b>&quot;Not found&quot;</b>: the REST API is off. In WordPress set Settings → Permalinks to anything except &quot;Plain&quot;, or allow /wp-json in your security plugin.</li>
+                  <li><b>&quot;Could not find the WordPress REST API&quot;</b>: enter the site&apos;s home address (Settings → General → Site Address). Plain permalinks, www or not, and WordPress in a sub-folder are all handled. Test it by opening <code className="rounded bg-slate-100 px-1">your-site/?rest_route=/</code> in a browser: it should show JSON text. If it does not, a security plugin (Wordfence, Solid Security, &quot;Disable REST API&quot;) has turned the API off: allow it for logged-in users.</li>
                   <li>The site must use <b>https://</b>: application passwords are never sent over plain http.</li>
                 </ul>
                 <HelperPlugin />

@@ -61,17 +61,96 @@ def sha(text: str) -> str:
     return hashlib.sha256((text or "").encode()).hexdigest()
 
 
+API_LINK_HEADER = re.compile(r'<([^>]+)>\s*;\s*rel="https://api\.w\.org/"', re.I)
+API_LINK_HTML = re.compile(r'<link[^>]+rel=["\']https://api\.w\.org/["\'][^>]*href=["\']([^"\']+)', re.I)
+API_LINK_HTML2 = re.compile(r'<link[^>]+href=["\']([^"\']+)["\'][^>]*rel=["\']https://api\.w\.org/["\']', re.I)
+
+
+def _is_rest_answer(r: httpx.Response) -> bool:
+    """A WordPress REST API answered (its index, or a rest_* error such as 'not logged in')."""
+    try:
+        j = r.json()
+    except ValueError:
+        return False
+    return isinstance(j, dict) and ("namespaces" in j or str(j.get("code", "")).startswith("rest_"))
+
+
+def _check_other_host(url: str, base: str) -> None:
+    """A redirect or announced API address on another host must pass the same public-https check as the base."""
+    p, b = urlparse(url), urlparse(base)
+    if (p.hostname or "").lower() != (b.hostname or "").lower() or p.scheme != b.scheme:
+        check_site_url(f"{p.scheme}://{p.netloc}")
+
+
+def discover_api_root(client: httpx.Client, base: str) -> str:
+    """Where this site's REST API lives. WordPress announces it on every page (Link header / <link rel=
+    "https://api.w.org/">): /wp-json/ normally, ?rest_route=/ with 'Plain' permalinks, or a custom prefix.
+    Falls back to trying both standard addresses, also at the domain root when a page address was entered."""
+    url, html_text = base.rstrip("/") + "/", ""
+    for _ in range(4):  # follow redirects by hand, checking every hop is a public https site
+        try:
+            r = client.get(url, auth=None, follow_redirects=False)
+        except httpx.HTTPError:
+            break
+        if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+            url = str(r.url.join(r.headers["location"]))
+            _check_other_host(url, base)
+            continue
+        m = API_LINK_HEADER.search(r.headers.get("link", ""))
+        if not m and "html" in r.headers.get("content-type", ""):
+            html_text = r.text[:300_000]
+            m = API_LINK_HTML.search(html_text) or API_LINK_HTML2.search(html_text)
+        if m:
+            root = html.unescape(m.group(1))
+            _check_other_host(root, base)
+            return root
+        break
+    p = urlparse(base)
+    origin = f"{p.scheme}://{p.netloc}"
+    candidates = [base.rstrip("/") + "/wp-json/", base.rstrip("/") + "/?rest_route=/"]
+    if base.rstrip("/") != origin:
+        candidates += [origin + "/wp-json/", origin + "/?rest_route=/"]
+    for c in candidates:
+        try:
+            if _is_rest_answer(client.get(c, auth=None, follow_redirects=False)):
+                return c
+        except httpx.HTTPError:
+            continue
+    looks_wp = "wp-content" in html_text or "wp-includes" in html_text
+    raise WPError(
+        f"Could not find the WordPress REST API at {base}. "
+        + ("The site looks like WordPress, so the REST API is probably switched off by a security plugin "
+           "(Wordfence, Solid Security, 'Disable REST API', Perfmatters...): allow it for logged-in users. "
+           if looks_wp else
+           "Check that this is the WordPress site's home address (as in Settings > General > Site Address), "
+           "and that the site runs WordPress 5.6 or newer. ")
+        + "You can test it by opening " + origin + "/?rest_route=/ in a browser: it should show JSON text.")
+
+
 class WPClient:
     def __init__(self, base_url: str, username: str, app_password: str, transport: httpx.BaseTransport | None = None):
         self.base = base_url.rstrip("/")
         self.client = httpx.Client(auth=(username, app_password.replace(" ", "")), timeout=30, follow_redirects=False,
                                    headers={"User-Agent": "OneStopSEO-WordPress/1.0"}, transport=transport)
+        self._root: str | None = None
 
     def close(self):
         self.client.close()
 
+    @property
+    def api_root(self) -> str:
+        if self._root is None:
+            self._root = discover_api_root(self.client, self.base)
+        return self._root
+
+    def _url(self, path: str, params: dict | None) -> tuple[str, dict]:
+        root, params = self.api_root, dict(params or {})
+        if "rest_route=" in root:  # 'Plain' permalinks: the route goes in the query string
+            return root.split("?", 1)[0], {"rest_route": path or "/", **params}
+        return root.rstrip("/") + path, params
+
     def _req(self, method: str, path: str, **kw) -> dict | list:
-        url = f"{self.base}/wp-json{path}"
+        url, kw["params"] = self._url(path, kw.get("params"))
         try:
             r = self.client.request(method, url, **kw)
         except httpx.HTTPError as e:
@@ -94,7 +173,8 @@ class WPClient:
         if r.status_code == 403:
             raise WPError("This WordPress user is not allowed to do that (needs the Editor or Administrator role).")
         if r.status_code == 404:
-            raise WPError("Not found. Is the REST API enabled (Settings > Permalinks not 'Plain')?")
+            raise WPError(f"WordPress could not find {path or '/'}: the page or post may have been deleted, or a "
+                          "security plugin hides this part of the REST API.")
         if r.status_code >= 400:
             raise WPError(f"WordPress returned HTTP {r.status_code}: {r.text[:200]}")
         try:
