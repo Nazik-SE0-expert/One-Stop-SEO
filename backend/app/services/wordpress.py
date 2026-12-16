@@ -12,6 +12,7 @@ Fix kinds:
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import html
 import ipaddress
@@ -130,8 +131,12 @@ def discover_api_root(client: httpx.Client, base: str) -> str:
 class WPClient:
     def __init__(self, base_url: str, username: str, app_password: str, transport: httpx.BaseTransport | None = None):
         self.base = base_url.rstrip("/")
-        self.client = httpx.Client(auth=(username, app_password.replace(" ", "")), timeout=30, follow_redirects=False,
-                                   headers={"User-Agent": "OneStopSEO-WordPress/1.0"}, transport=transport)
+        password = app_password.replace(" ", "")
+        basic = "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
+        # The same credentials also go in X-OneStop-Authorization: many shared hosts strip the standard header,
+        # and the One-Stop SEO Helper plugin reads this one instead (https only, see check_site_url).
+        self.client = httpx.Client(auth=(username, password), timeout=30, follow_redirects=False, transport=transport,
+                                   headers={"User-Agent": "OneStopSEO-WordPress/1.0", "X-OneStop-Authorization": basic})
         self._root: str | None = None
 
     def close(self):
@@ -163,12 +168,8 @@ class WPClient:
                 code = (r.json() or {}).get("code", "")
             except ValueError:
                 pass
-            if code == "rest_not_logged_in":  # credentials were sent but never reached WordPress
-                raise WPError(
-                    "WordPress did not receive the login: your web server is removing the Authorization header "
-                    "(common on Apache/CGI hosting). Add this line to the site's .htaccess, above the WordPress block: "
-                    "SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=$1  - or ask your host to pass the Authorization "
-                    "header to PHP. Then connect again.")
+            if code == "rest_not_logged_in":  # credentials were sent but WordPress did not log anyone in
+                raise WPError(self._why_not_logged_in())
             raise WPError("WordPress refused the username or application password.")
         if r.status_code == 403:
             raise WPError("This WordPress user is not allowed to do that (needs the Editor or Administrator role).")
@@ -181,6 +182,35 @@ class WPClient:
             return r.json()
         except ValueError as e:
             raise WPError("WordPress did not return JSON. A security plugin may block the REST API.") from e
+
+    def _why_not_logged_in(self) -> str:
+        """Tell apart the two usual reasons, from the public REST index: application passwords switched off, or the
+        server removing the login header (and whether the Helper plugin, which works around that, is installed)."""
+        index: dict = {}
+        try:
+            url, params = self._url("/", None)
+            req = self.client.build_request("GET", url, params=params)
+            del req.headers["X-OneStop-Authorization"]  # a public page: send no login at all
+            data = self.client.send(req, auth=None).json()
+            index = data if isinstance(data, dict) else {}
+        except (httpx.HTTPError, ValueError):
+            pass
+        auth_methods = index.get("authentication")
+        if index and isinstance(auth_methods, (dict, list)) and "application-passwords" not in auth_methods:
+            return ("Application passwords are switched off on this site, so WordPress ignored the login. WordPress "
+                    "turns them off when the site is not served over https, and some security plugins (Wordfence, "
+                    "Solid Security, 'Disable Application Passwords') turn them off too. Turn them back on, create a new "
+                    "application password under Users > Profile, then connect again.")
+        if "onestop-seo/v1" in (index.get("namespaces") or []):
+            return ("WordPress did not receive the login, even with the One-Stop SEO Helper plugin installed, so the "
+                    "server or a firewall in front of it removes both login headers. Add this line to the site's "
+                    ".htaccess, above the WordPress block: SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=$1 - or ask "
+                    "your host to pass the Authorization header to PHP. Then connect again.")
+        return ("WordPress did not receive the login: your web server removes the Authorization header (common on "
+                "shared Apache/CGI hosting). Easiest fix, no file editing: install the One-Stop SEO Helper plugin "
+                "(download it below, then in WordPress go to Plugins > Add New > Upload Plugin and activate it) and "
+                "connect again. Or add this line to the site's .htaccess, above the WordPress block: "
+                "SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=$1")
 
     def site_info(self) -> dict:
         root = self._req("GET", "/")

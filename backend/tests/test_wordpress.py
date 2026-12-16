@@ -183,3 +183,59 @@ def test_helper_plugin_zip(client):
     php = z.read("onestop-seo-helper/onestop-seo-helper.php").decode()
     assert "Plugin Name:" in php and "register_post_meta" in php and "_yoast_wpseo_metadesc" in php
     assert "current_user_can( 'edit_post'" in php  # only users who may edit the page can change its SEO fields
+
+
+class StrippingHost(FakeWP):
+    """A host that removes the Authorization header. With the Helper plugin, X-OneStop-Authorization still works;
+    with a strict firewall both are removed; and a site can have application passwords switched off entirely."""
+
+    def __init__(self, helper=False, firewall=False, app_passwords=True):
+        super().__init__()
+        self.helper, self.firewall, self.app_passwords = helper, firewall, app_passwords
+
+    def __call__(self, req):
+        path = req.url.path.removeprefix("/wp-json")
+        if path in ("", "/") and "authorization" not in req.headers and "x-onestop-authorization" not in req.headers:
+            ns = ["wp/v2", "yoast/v1"] + (["onestop-seo/v1"] if self.helper else [])
+            return httpx.Response(200, json={"name": "Shop", "namespaces": ns, "authentication": (
+                {"application-passwords": {"endpoints": {}}} if self.app_passwords else [])})
+        if self.app_passwords and self.helper and not self.firewall and req.headers.get("x-onestop-authorization") == self.auth:
+            headers = {k: v for k, v in req.headers.items() if k != "x-onestop-authorization"}
+            headers["authorization"] = self.auth  # what the plugin does: the login reaches WordPress
+            r = super().__call__(httpx.Request(req.method, req.url, headers=headers, content=req.content))
+            if path in ("", "/"):  # the plugin's routes are listed in the index
+                return httpx.Response(200, json={**r.json(), "namespaces": r.json()["namespaces"] + ["onestop-seo/v1"]})
+            return r
+        return httpx.Response(401, json={"code": "rest_not_logged_in"})
+
+
+def _connect(host):
+    c = wp.WPClient("https://shop.example.com", "editor", "abcd abcd abcd abcd", transport=httpx.MockTransport(host))
+    try:
+        return c.site_info()
+    finally:
+        c.close()
+
+
+def test_helper_plugin_fixes_a_host_that_strips_the_login_header():
+    with pytest.raises(wp.WPError, match="install the One-Stop SEO Helper plugin"):
+        _connect(StrippingHost(helper=False))
+    info = _connect(StrippingHost(helper=True))
+    assert info["name"] == "Shop" and info["can_edit"] and info["helper_plugin"]
+
+
+def test_login_problems_are_told_apart():
+    with pytest.raises(wp.WPError, match="Application passwords are switched off"):
+        _connect(StrippingHost(helper=True, app_passwords=False))
+    with pytest.raises(wp.WPError, match="even with the One-Stop SEO Helper plugin installed"):
+        _connect(StrippingHost(helper=True, firewall=True))
+
+
+def test_helper_plugin_reads_the_extra_login_header(client):
+    import io
+    import zipfile
+    h = register(client, "wp-plugin-11@example.com")
+    php = zipfile.ZipFile(io.BytesIO(client.get("/api/integrations/wordpress/helper-plugin.zip", headers=h).content)) \
+        .read("onestop-seo-helper/onestop-seo-helper.php").decode()
+    assert "Version: 1.1.0" in php and "HTTP_X_ONESTOP_AUTHORIZATION" in php and "PHP_AUTH_PW" in php
+    assert "base64_decode(" in php and ", true )" in php  # strict decoding

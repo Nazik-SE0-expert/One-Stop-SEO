@@ -57,10 +57,11 @@ export default function WordPressFix({ project }: { project: Project }) {
               <Field label="Application password"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
               <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.length < 8}>{busy ? "Testing…" : "Test and connect"}</Button>
               <ErrorText error={error || st.error} />
+              {/Helper plugin/i.test(error || "") && <HelperPlugin login />}
               <details className="text-xs text-slate-600">
                 <summary className="cursor-pointer font-medium text-slate-700">Connection problems?</summary>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
-                  <li><b>&quot;did not receive the login&quot;</b>: the web server removes the Authorization header. Add <code className="rounded bg-slate-100 px-1">SetEnvIf Authorization &quot;(.*)&quot; HTTP_AUTHORIZATION=$1</code> to the site&apos;s <code>.htaccess</code> (above the WordPress block), or ask the host to pass it to PHP.</li>
+                  <li><b>&quot;did not receive the login&quot;</b>: the web server removes the Authorization header. Easiest fix: install the One-Stop SEO Helper plugin below (version 1.1 or newer passes the login on), then connect again. Or add <code className="rounded bg-slate-100 px-1">SetEnvIf Authorization &quot;(.*)&quot; HTTP_AUTHORIZATION=$1</code> to the site&apos;s <code>.htaccess</code> (above the WordPress block), or ask the host to pass it to PHP.</li>
                   <li><b>&quot;refused&quot;</b>: the username or application password is wrong. Create a new application password and paste it again.</li>
                   <li><b>&quot;Could not find the WordPress REST API&quot;</b>: enter the site&apos;s home address (Settings → General → Site Address). Plain permalinks, www or not, and WordPress in a sub-folder are all handled. Test it by opening <code className="rounded bg-slate-100 px-1">your-site/?rest_route=/</code> in a browser: it should show JSON text. If it does not, a security plugin (Wordfence, Solid Security, &quot;Disable REST API&quot;) has turned the API off: allow it for logged-in users.</li>
                   <li>The site must use <b>https://</b>: application passwords are never sent over plain http.</li>
@@ -93,7 +94,7 @@ export default function WordPressFix({ project }: { project: Project }) {
 }
 
 /** Optional companion plugin: makes SEO meta writable through the REST API (only for users who may edit the page). */
-function HelperPlugin() {
+function HelperPlugin({ login = false }: { login?: boolean }) {
   const [err, setErr] = useState("");
   async function get() {
     setErr("");
@@ -102,6 +103,17 @@ function HelperPlugin() {
       const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "onestop-seo-helper.zip"; a.click();
     } catch (e) { setErr(e instanceof Error ? e.message : "Download failed"); }
   }
+  if (login) return (
+    <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-slate-700">
+      <b className="text-slate-900">Fix in 3 steps, no file editing:</b>
+      <ol className="mt-1 list-decimal space-y-0.5 pl-5">
+        <li><button onClick={get} className="font-medium text-blue-700 hover:underline">Download onestop-seo-helper.zip</button></li>
+        <li>In WordPress: Plugins → Add New → Upload Plugin → choose the zip → Install → Activate. (Already installed? Delete the old copy and upload this one.)</li>
+        <li>Come back here and click <i>Test and connect</i> again.</li>
+      </ol>
+      <ErrorText error={err} />
+    </div>
+  );
   return (
     <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-2 text-xs text-slate-600">
       <b className="text-slate-800">Optional: One-Stop SEO Helper plugin.</b> Yoast SEO and Rank Math don&apos;t let other tools save meta descriptions,
