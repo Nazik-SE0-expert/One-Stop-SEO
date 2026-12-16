@@ -143,7 +143,7 @@ def scan(keyword: str, lat: float, lng: float, size: int, radius_km: float, targ
 
 def geocode(query: str) -> list[dict]:
     """Address -> coordinates via OpenStreetMap Nominatim (only when the user clicks 'Find')."""
-    r = httpx.get("https://nominatim.openstreetmap.org/search", params={"q": query, "format": "json", "limit": 5},
+    r = httpx.get("https://nominatim.openstreetmap.org/search", params={"q": query, "format": "json", "limit": 5, "accept-language": "en"},
                   headers={"User-Agent": settings.crawler_user_agent}, timeout=20)
     r.raise_for_status()
     return [{"name": x.get("display_name"), "lat": float(x["lat"]), "lng": float(x["lon"])} for x in r.json()]

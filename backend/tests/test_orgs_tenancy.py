@@ -35,8 +35,15 @@ def test_every_project_route_hides_foreign_data(client):
         db.add(brief)
         db.commit()
         result_id = brief.id
+        from app.models import LocalAudit, Project
+        audit = LocalAudit(user_id=db.get(Project, pid).user_id, business_name="Private shop", website="https://p.com",
+                           status="done", inputs={"gbp_name": "Private shop"}, result={"overall": {"score": 50}})
+        db.add(audit)
+        db.commit()
+        audit_id = audit.id
     ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
-           "lead_id": lead, "n": 0, "item_id": 1, "result_id": result_id}
+           "lead_id": lead, "n": 0, "item_id": 1, "result_id": result_id,
+           "audit_id": audit_id}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)

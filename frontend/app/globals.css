@@ -74,3 +74,22 @@ body {
   .anim-in, .anim-page, .skeleton::after, .running-dot, .app-bg::before, .app-bg::after { animation: none; }
   .card-lift:hover { transform: none; }
 }
+
+/* ---- Local SEO audit studio (dark, glass, glow; all motion off for prefers-reduced-motion) ---- */
+@keyframes la-gradient { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@keyframes la-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes la-spin { to { transform: rotate(360deg); } }
+.la-root ::selection { background: rgba(56, 189, 248, .35); }
+.la-title { background: linear-gradient(90deg, #e0f2fe, #93c5fd, #c4b5fd, #67e8f9, #e0f2fe); background-size: 300% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: la-gradient 10s ease infinite; }
+.la-cta { background: linear-gradient(100deg, #2563eb, #7c3aed, #0891b2, #2563eb); background-size: 300% 100%;
+  animation: la-gradient 6s ease infinite; box-shadow: 0 0 0 1px rgba(255, 255, 255, .08) inset, 0 10px 30px -8px rgba(59, 130, 246, .7); }
+.la-cta:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(255, 255, 255, .15) inset, 0 14px 40px -8px rgba(139, 92, 246, .8); transform: translateY(-1px); }
+.la-orb { animation: drift 18s ease-in-out infinite; }
+.la-orb-2 { animation-delay: -9s; animation-duration: 24s; }
+.la-float { animation: la-float 6s ease-in-out infinite; }
+.la-float:nth-child(2) { animation-delay: -2s; } .la-float:nth-child(3) { animation-delay: -4s; }
+.la-spin { animation: la-spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .la-title, .la-cta, .la-orb, .la-float, .la-spin { animation: none; }
+}

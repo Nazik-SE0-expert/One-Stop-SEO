@@ -14,7 +14,7 @@ A module is marked **verified** only after it was run with a real input in the b
 | R4b Audit on any site + all sections re-tested | **done** | Crawler run on 22 real sites, 9 sections run through the live API on 6 sites (before and after the fixes), real audits in the browser on 4 sites, every page opened for errors. Details below. 149 backend tests (9 new). |
 | R5 Design Suggester | to do | |
 | R6 AI Visibility | to do | |
-| R7 Local SEO + GBP | to do | |
+| R7 Local SEO + GBP | **part done**: live Local SEO audit (2026-12-16); Google Business Profile API still to do | Live audits in the browser of 2 real businesses (Dubai tour operator, Lahore hospital): 120-130 s each, PDF downloaded (48 KB, 57 KB), mobile without horizontal scroll, no page errors. 173 backend tests (5 new). Details below. |
 | R8 Visual polish | to do | |
 | R9 E2E tests + docs | to do | |
 
@@ -158,3 +158,27 @@ User report: the audit worked for one site only, and should give results within 
 - Sites that block automated visitors cannot be audited until the owner allows OneStopSEO-Bot.
 - Very slow or rate-limiting sites get a partial crawl inside the time limit; the summary says why it stopped.
 - Rank grid and competitor keyword gaps need DataForSEO (paid), so they say so instead of running.
+
+
+## R7a details: live Local SEO Research & Audit (2026-12-16)
+
+Page: Local SEO Research → "Live audit · any business" (the project analysis is still one click away). Audits are stored per
+user (table `local_audits`), not tied to a project, so any number of businesses can be audited; each keeps its own report.
+
+| Section | Source | Label | Scored when |
+|---|---|---|---|
+| Website SEO (technical, titles/meta, H1/H2, schema, viewport, internal links, indexability, NAP) | One-Stop SEO crawler, 60 pages / 100 s | measured | the site could be crawled |
+| Speed & Core Web Vitals (mobile) | Google PageSpeed Insights | provider | not scored separately; failures shown as "unavailable" (set `PAGESPEED_API_KEY`, free) |
+| Competitors | OpenStreetMap (Overpass, Nominatim fallback); secondary categories tried when the primary finds none; up to 6 competitor home pages read for 8 local signals | provider + heuristic | at least 2 competitor websites could be read |
+| Business Profile | details the owner enters (Google's API is not connected) | heuristic | at least 6 of 15 checks have data; "not entered" is "not checked", never "failed" |
+| Target areas | crawl: own page per area (URL/title/H1), thin < 300 words; Google suggestions for keyword ideas | measured / provider | areas entered and site crawled |
+
+Overall score = weighted average (Business Profile 25, website 35, competitors 20, areas 20) of the sections that were scored;
+the rest are listed as "left out", never guessed. Ratings/review counts of competitors are not shown: OpenStreetMap has none
+and Google's data is only available through its paid API.
+
+API: `POST /api/local-audits` (runs in the background, max 2 at once per user), `GET /api/local-audits[/{id}]`,
+`DELETE /api/local-audits/{id}`, `GET /api/local-audits/{id}/report.pdf`. Tests: `backend/tests/test_local_audit.py`;
+the tenancy sweep covers `audit_id`.
+
+Still to do for R7: Google Business Profile OAuth (needs Google's API access approval), live review and post data.
