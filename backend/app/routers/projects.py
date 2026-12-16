@@ -336,6 +336,18 @@ def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = De
     return _wp_out(integ)
 
 
+@router.get("/projects/{project_id}/integrations/wordpress/authorize")
+def wordpress_authorize(project_id: int, site_url: str, return_url: str | None = None,
+                        user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """The site's 'Authorize Application' page: the user logs in on their own WordPress and approves One-Stop SEO."""
+    from ..services import wordpress
+    get_owned_project(project_id, user, db)
+    try:
+        return wordpress.authorize_url(site_url, return_url)
+    except wordpress.WPError as e:
+        raise HTTPException(400, str(e))
+
+
 @router.get("/integrations/wordpress/helper-plugin.zip")
 def wordpress_helper_plugin(user: User = Depends(get_current_user)):
     """The optional One-Stop SEO Helper plugin (source in app/static): lets approved SEO title/description changes be

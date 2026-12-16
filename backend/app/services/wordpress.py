@@ -128,6 +128,59 @@ def discover_api_root(client: httpx.Client, base: str) -> str:
         + "You can test it by opening " + origin + "/?rest_route=/ in a browser: it should show JSON text.")
 
 
+APP_NAME = "One-Stop SEO"
+APP_ID = "7f3c2a9e-5b1d-4e8a-9c6f-0d2b4a1e8f37"  # fixed, so WordPress groups this app's passwords together
+
+
+def authorize_url(site_url: str, return_url: str | None = None, transport: httpx.BaseTransport | None = None) -> dict:
+    """WordPress's own 'Authorize Application' page for this site (WordPress 5.6+). The user logs in there with their
+    normal password, on their own site, and approves; WordPress then makes an application password for this app.
+    Their normal password never reaches One-Stop SEO. WordPress only sends the new password back to an https
+    address; otherwise it shows it on screen to copy."""
+    base = check_site_url(site_url)
+    with httpx.Client(timeout=20, follow_redirects=False, transport=transport,
+                      headers={"User-Agent": "OneStopSEO-WordPress/1.0"}) as c:
+        root = discover_api_root(c, base)
+        try:
+            index = c.get(root, auth=None).json()
+        except (httpx.HTTPError, ValueError):
+            index = {}
+    auth = (index or {}).get("authentication") if isinstance(index, dict) else None
+    if isinstance(auth, (dict, list)) and "application-passwords" not in auth:
+        raise WPError("Application passwords are switched off on this site, so no app can log in to it. WordPress "
+                      "turns them off when the site is not served over https, and some security plugins (Wordfence, "
+                      "Solid Security, 'Disable Application Passwords') turn them off too. Turn them back on, then try again.")
+    page = None
+    if isinstance(auth, dict):
+        page = ((auth.get("application-passwords") or {}).get("endpoints") or {}).get("authorization")
+    if page:
+        _check_other_host(page, base)
+    else:
+        prefix = root.split("/wp-json", 1)[0] if "/wp-json" in root else root.split("?", 1)[0].rstrip("/")
+        page = prefix + "/wp-admin/authorize-application.php"
+    params = {"app_name": APP_NAME, "app_id": APP_ID}
+    auto = bool(return_url and return_url.startswith("https://"))
+    if auto:
+        params |= {"success_url": return_url, "reject_url": return_url}
+    url = str(httpx.URL(page, params=params))
+    return {"authorize_url": url, "auto_return": auto, "site_url": base,
+            "login_hidden": _login_page_hidden(url, transport)}
+
+
+def _login_page_hidden(url: str, transport: httpx.BaseTransport | None) -> bool:
+    """Signed out, WordPress sends the authorize page to wp-login.php. Security plugins that hide the login page
+    (WPS Hide Login and others) send it to a 404 instead: then the user must log in at their own login address first."""
+    try:
+        with httpx.Client(timeout=15, follow_redirects=False, transport=transport,
+                          headers={"User-Agent": "OneStopSEO-WordPress/1.0"}) as c:
+            r = c.get(url)
+    except httpx.HTTPError:
+        return False
+    if r.status_code in (301, 302, 303, 307, 308):
+        return "wp-login.php" not in r.headers.get("location", "")
+    return r.status_code == 404
+
+
 class WPClient:
     def __init__(self, base_url: str, username: str, app_password: str, transport: httpx.BaseTransport | None = None):
         self.base = base_url.rstrip("/")
@@ -170,7 +223,9 @@ class WPClient:
                 pass
             if code == "rest_not_logged_in":  # credentials were sent but WordPress did not log anyone in
                 raise WPError(self._why_not_logged_in())
-            raise WPError("WordPress refused the username or application password.")
+            raise WPError("WordPress refused the username or password. It only accepts an application password "
+                          "here, never your normal login password: use 'Log in with WordPress' to have WordPress "
+                          "create one for you, then connect again.")
         if r.status_code == 403:
             raise WPError("This WordPress user is not allowed to do that (needs the Editor or Administrator role).")
         if r.status_code == 404:

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AgentResult, api, Project } from "@/lib/api";
 import { Button, Card, DataLabel, ErrorText, Field, inputCls } from "../ui";
 import { fmtDate, RunWorkflow, useData } from "./common";
@@ -22,6 +22,8 @@ export default function WordPressFix({ project }: { project: Project }) {
   const [max, setMax] = useState(20);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [hidden, setHidden] = useState(false);
   const [n, setN] = useState(0);
   const s = st.data;
   const f = fixes.data?.[0];
@@ -32,6 +34,38 @@ export default function WordPressFix({ project }: { project: Project }) {
     catch (e) { setError(e instanceof Error ? e.message : "Connection failed"); }
     finally { setBusy(false); }
   }
+  /** WordPress's own "Authorize Application" page. Over https WordPress sends the new password straight back
+   * (handled below); on http (localhost) it shows it on screen to copy. */
+  async function authorize() {
+    setError(""); setAuthBusy(true);
+    const tab = window.open("", "_blank");  // opened in the click, so pop-up blockers allow it
+    if (tab) tab.opener = null;
+    try {
+      const back = `${window.location.origin}/wordpress?project=${project.id}`;
+      const r = await api.get<{ authorize_url: string; auto_return: boolean; site_url: string; login_hidden: boolean }>(
+        `/api/projects/${project.id}/integrations/wordpress/authorize?site_url=${encodeURIComponent(form.site_url)}&return_url=${encodeURIComponent(back)}`);
+      setForm((f) => ({ ...f, site_url: r.site_url })); setHidden(r.login_hidden);
+      if (r.auto_return) { tab?.close(); window.location.href = r.authorize_url; }
+      else if (tab) tab.location.href = r.authorize_url;
+      else window.open(r.authorize_url, "_blank");
+    } catch (e) { tab?.close(); setError(e instanceof Error ? e.message : "Could not open WordPress"); }
+    finally { setAuthBusy(false); }
+  }
+  // Back from WordPress (https only): ?site_url=…&user_login=…&password=… → connect, then drop them from the address.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const site = q.get("site_url"), login = q.get("user_login"), pass = q.get("password");
+    if (!site && !q.has("success")) return;
+    ["site_url", "user_login", "password", "success"].forEach((k) => q.delete(k));
+    window.history.replaceState(null, "", `${window.location.pathname}?${q}`);
+    if (!site || !login || !pass) { Promise.resolve().then(() => setError("WordPress did not approve the connection.")); return; }
+    const body = { site_url: site, username: login, app_password: pass };
+    Promise.resolve().then(() => { setBusy(true); return api.post(`/api/projects/${project.id}/integrations/wordpress`, body); })
+      .then(() => st.reload())
+      .catch((e) => { setForm((f) => ({ ...f, site_url: site, username: login })); setError(e instanceof Error ? e.message : "Connection failed"); })
+      .finally(() => setBusy(false));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   async function disconnect() {
     await api.del(`/api/projects/${project.id}/integrations/wordpress`); st.reload();
   }
@@ -51,10 +85,19 @@ export default function WordPressFix({ project }: { project: Project }) {
             </div>
           ) : (
             <div className="space-y-2">
-              <p className="text-sm text-slate-600">Use an <b>Application Password</b>, never your login password. In WordPress open <b>Users → Profile → Application Passwords</b>, type a name (e.g. One-Stop SEO), click <i>Add</i> and paste it here. The user needs the Editor or Administrator role.</p>
               <Field label="Site address"><input className={inputCls} value={form.site_url} onChange={(e) => setForm({ ...form, site_url: e.target.value })} placeholder="https://example.com" /></Field>
+              <div className="rounded-md border border-blue-200 bg-blue-50 p-2 text-sm text-slate-700">
+                <Button onClick={authorize} disabled={authBusy || !form.site_url}>{authBusy ? "Opening…" : "Log in with WordPress"}</Button>
+                <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs">
+                  <li>Your own WordPress opens in a new tab. Log in there with your <b>normal</b> username and password (One-Stop SEO never sees them).</li>
+                  <li>Click <i>Yes, I approve of this connection</i>. WordPress makes a password just for One-Stop SEO and shows it.</li>
+                  <li>Copy that password, paste it below with your username, and click <i>Test and connect</i>.</li>
+                </ol>
+                {hidden && <p className="mt-1 rounded bg-amber-100 p-1.5 text-xs text-amber-900">This site hides its login page (a security plugin), so the new tab may say &quot;Page not found&quot;. In that tab, log in at your usual WordPress login address first, then click <i>Log in with WordPress</i> here again.</p>}
+                <p className="mt-1 text-xs text-slate-500">The user needs the Editor or Administrator role. You can revoke access any time in WordPress (Users → Profile → Application Passwords).</p>
+              </div>
               <Field label="WordPress username"><input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></Field>
-              <Field label="Application password"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
+              <Field label="Password WordPress showed you (application password, not your login password)"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
               <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.length < 8}>{busy ? "Testing…" : "Test and connect"}</Button>
               <ErrorText error={error || st.error} />
               {/Helper plugin/i.test(error || "") && <HelperPlugin login />}
@@ -62,7 +105,7 @@ export default function WordPressFix({ project }: { project: Project }) {
                 <summary className="cursor-pointer font-medium text-slate-700">Connection problems?</summary>
                 <ul className="mt-1 list-disc space-y-1 pl-5">
                   <li><b>&quot;did not receive the login&quot;</b>: the web server removes the Authorization header. Easiest fix: install the One-Stop SEO Helper plugin below (version 1.1 or newer passes the login on), then connect again. Or add <code className="rounded bg-slate-100 px-1">SetEnvIf Authorization &quot;(.*)&quot; HTTP_AUTHORIZATION=$1</code> to the site&apos;s <code>.htaccess</code> (above the WordPress block), or ask the host to pass it to PHP.</li>
-                  <li><b>&quot;refused&quot;</b>: the username or application password is wrong. Create a new application password and paste it again.</li>
+                  <li><b>&quot;refused&quot;</b>: the username or password is wrong, or you used your normal login password (WordPress never accepts that from an app). Click <i>Log in with WordPress</i> and paste the password WordPress shows.</li>
                   <li><b>&quot;Could not find the WordPress REST API&quot;</b>: enter the site&apos;s home address (Settings → General → Site Address). Plain permalinks, www or not, and WordPress in a sub-folder are all handled. Test it by opening <code className="rounded bg-slate-100 px-1">your-site/?rest_route=/</code> in a browser: it should show JSON text. If it does not, a security plugin (Wordfence, Solid Security, &quot;Disable REST API&quot;) has turned the API off: allow it for logged-in users.</li>
                   <li>The site must use <b>https://</b>: application passwords are never sent over plain http.</li>
                 </ul>

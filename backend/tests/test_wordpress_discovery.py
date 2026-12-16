@@ -73,3 +73,50 @@ def test_site_without_rest_api_gets_a_clear_message():
         return httpx.Response(403, json={"code": "forbidden"})
     with pytest.raises(wp.WPError, match="security plugin"):
         client(wp_with_rest_blocked).site_info()
+
+
+def _index_site(auth: dict | list | None):
+    def site(req):
+        if req.url.path.startswith("/wp-json"):
+            body = {"name": "Shop", "namespaces": ["wp/v2"]}
+            if auth is not None:
+                body["authentication"] = auth
+            return httpx.Response(200, json=body)
+        if req.url.path == "/wp-admin/authorize-application.php":
+            return httpx.Response(302, headers={"location": "https://shop.example.com/wp-login.php?redirect_to=x"})
+        return httpx.Response(404, html="<html>Not found</html>")
+    return httpx.MockTransport(site)
+
+
+@pytest.fixture
+def public_dns(monkeypatch):
+    monkeypatch.setattr(wp, "resolve_host", lambda host: ["93.184.216.34"])
+
+
+def test_log_in_with_wordpress_uses_the_sites_authorize_page(public_dns):
+    """'Log in with WordPress': the user signs in on their own site; One-Stop SEO never sees that password."""
+    page = "https://shop.example.com/wp-admin/authorize-application.php"
+    t = _index_site({"application-passwords": {"endpoints": {"authorization": page}}})
+    local = wp.authorize_url("https://shop.example.com", "http://localhost:3000/wordpress?project=1", transport=t)
+    assert local["authorize_url"].startswith(page + "?") and "app_name=One-Stop+SEO" in local["authorize_url"]
+    assert not local["auto_return"] and "success_url" not in local["authorize_url"] and not local["login_hidden"]  # WordPress rejects http return
+    live = wp.authorize_url("https://shop.example.com", "https://app.example.org/wordpress?project=1", transport=t)
+    assert live["auto_return"] and "success_url=https%3A%2F%2Fapp.example.org" in live["authorize_url"]
+    # no endpoint listed: the standard page next to the API
+    assert wp.authorize_url("https://shop.example.com", None, transport=_index_site(None))["authorize_url"].startswith(page)
+
+
+def test_log_in_with_wordpress_explains_when_app_passwords_are_off(public_dns):
+    with pytest.raises(wp.WPError, match="Application passwords are switched off"):
+        wp.authorize_url("https://shop.example.com", None, transport=_index_site({"cookie": {}}))
+
+
+def test_refused_login_says_normal_password_is_not_accepted():
+    def site(req):
+        if req.url.path.rstrip("/") == "/wp-json":
+            return httpx.Response(200, json={"name": "Shop", "namespaces": ["wp/v2"]})
+        if req.url.path.startswith("/wp-json"):
+            return httpx.Response(401, json={"code": "incorrect_password", "message": "x"})
+        return httpx.Response(404)
+    with pytest.raises(wp.WPError, match="never your normal login password"):
+        client(site).site_info()
