@@ -23,8 +23,11 @@ import httpx
 
 UA = "OneStopSEO/1.0 (open-source local SEO research tool)"
 # Public instances listed on the OSM wiki. Only the category words and map coordinates are sent.
-OVERPASS = ["https://overpass-api.de/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-            "https://overpass.kumi.systems/api/interpreter"]
+OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter",
+            "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
+NOMINATIM = "https://nominatim.openstreetmap.org/search"
+_OSM_CACHE: dict[tuple, tuple[float, dict]] = {}  # successful map searches, kept for a few hours
+OSM_CACHE_SECONDS = 6 * 3600
 
 
 # ------------------------------------------------------------------ NAP
@@ -231,31 +234,89 @@ def parse_overpass(data: dict, lat: float, lng: float, own_domain: str = "") -> 
     return sorted(out, key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0))[:40]
 
 
+def _overpass_once(server: str, query: str) -> tuple[dict | None, str]:
+    """One Overpass server: (data, "") or (None, why it failed)."""
+    host = urlparse(server).netloc
+    try:
+        r = httpx.post(server, data={"data": query}, headers={"User-Agent": UA}, timeout=httpx.Timeout(35, connect=8))
+    except httpx.HTTPError as e:
+        return None, f"{host}: {type(e).__name__}"
+    if r.status_code in (429, 502, 503, 504):
+        return None, f"{host}: busy (HTTP {r.status_code})"
+    if r.status_code >= 400:
+        return None, f"{host}: HTTP {r.status_code}"
+    if "json" not in r.headers.get("content-type", ""):  # Overpass reports overload or a broken server as an HTML page
+        text = re.sub(r"<[^>]+>|\s+", " ", r.text)
+        m = re.search(r"(Error|runtime error|remark)[^.]{0,100}", text, re.I)
+        return None, f"{host}: {(m.group(0) if m else 'busy (no JSON)').strip()[:100]}"
+    try:
+        data = r.json()
+    except ValueError:
+        return None, f"{host}: unreadable answer"
+    if data.get("remark") and not data.get("elements"):
+        return None, f"{host}: {str(data['remark'])[:100]}"
+    return data, ""
+
+
+def nominatim_places(keyword: str, lat: float, lng: float, radius_km: float, own_domain: str = "") -> list[dict]:
+    """Fallback when every Overpass server is busy: OpenStreetMap's own search (Nominatim), limited to the area.
+    One request, within the Nominatim usage policy (identified client, at most 1 request a second)."""
+    rad = max(0.5, min(radius_km, 25))
+    dlat, dlng = rad / 111.0, rad / (111.0 * max(0.2, math.cos(math.radians(lat))))
+    r = httpx.get(NOMINATIM, headers={"User-Agent": UA}, timeout=30, params={
+        "q": keyword, "format": "jsonv2", "extratags": 1, "addressdetails": 1, "limit": 40, "bounded": 1,
+        "viewbox": f"{lng - dlng},{lat + dlat},{lng + dlng},{lat - dlat}"})
+    r.raise_for_status()
+    elements = []
+    for x in r.json():
+        if not x.get("name"):
+            continue
+        a, t = x.get("address") or {}, dict(x.get("extratags") or {})
+        t.update({"name": x["name"], x.get("category") or "amenity": x.get("type") or ""})
+        for k_osm, k_addr in (("addr:housenumber", "house_number"), ("addr:street", "road"),
+                              ("addr:city", "city")):
+            if a.get(k_addr):
+                t[k_osm] = a[k_addr]
+        elements.append({"type": x.get("osm_type"), "id": x.get("osm_id"), "lat": float(x["lat"]),
+                         "lon": float(x["lon"]), "tags": t})
+    return parse_overpass({"elements": elements}, lat, lng, own_domain)
+
+
 def osm_competitors(keyword: str, lat: float, lng: float, radius_km: float = 5, own_domain: str = "") -> dict:
-    errs = []
-    for server in OVERPASS:  # public servers are often busy: try the next one
-        try:
-            r = httpx.post(server, data={"data": overpass_query(keyword, lat, lng, radius_km)},
-                           headers={"User-Agent": UA}, timeout=60)
-            if r.status_code in (429, 502, 503, 504):
-                errs.append(f"{urlparse(server).netloc}: busy (HTTP {r.status_code})")
-                time.sleep(6)
-                continue
-            r.raise_for_status()
-            if "json" not in r.headers.get("content-type", ""):  # Overpass reports overload as an HTML page
-                remark = re.search(r"<strong[^>]*>(.*?)</strong>\s*(.*?)</p>", r.text, re.S)
-                errs.append(f"{urlparse(server).netloc}: " + (re.sub(r"<[^>]+>|\s+", " ", " ".join(remark.groups())).strip()[:120]
-                                                              if remark else "busy (no JSON)"))
-                continue
-            rows = parse_overpass(r.json(), lat, lng, own_domain)
+    key = (keyword.lower().strip(), round(lat, 3), round(lng, 3), round(radius_km, 1), own_domain)
+    hit = _OSM_CACHE.get(key)
+    if hit and time.time() - hit[0] < OSM_CACHE_SECONDS:
+        return hit[1]
+    query = overpass_query(keyword, lat, lng, radius_km)
+    errs, rows, source = [], None, "OpenStreetMap contributors (ODbL), Overpass API"
+    for attempt in range(2):  # public servers are often busy: try each, then all once more
+        for server in OVERPASS:
+            data, err = _overpass_once(server, query)
+            if data is not None:
+                rows = parse_overpass(data, lat, lng, own_domain)
+                break
+            errs.append(err)
+        if rows is not None:
             break
+        if attempt == 0:
+            time.sleep(4)
+    if rows is None:
+        try:
+            rows = nominatim_places(keyword, lat, lng, radius_km, own_domain)
+            source = "OpenStreetMap contributors (ODbL), Nominatim search (the Overpass servers were busy)"
         except (httpx.HTTPError, ValueError) as e:
-            errs.append(f"{urlparse(server).netloc}: {(str(e).splitlines() or [type(e).__name__])[0][:120]}")
-    else:
-        return {"status": "error", "error": "; ".join(errs), "places": [], "source": "OpenStreetMap Overpass API"}
-    return {"status": "ok" if rows else "no_data", "places": rows, "source": "OpenStreetMap contributors (ODbL), Overpass API",
-            "note": "Community map data: coverage varies, no ratings or Google rankings. Distances are straight-line.",
-            "fetched_at": datetime.now(timezone.utc).isoformat()}
+            errs.append(f"nominatim.openstreetmap.org: {type(e).__name__}")
+    if rows is None:
+        uniq = list(dict.fromkeys(errs))
+        return {"status": "error", "places": [], "source": "OpenStreetMap",
+                "error": ("All public OpenStreetMap servers are busy or down right now; try again in a few minutes. "
+                          f"Details: {'; '.join(uniq)}")}
+    out = {"status": "ok" if rows else "no_data", "places": rows, "source": source,
+           "note": "Community map data: coverage varies, no ratings or Google rankings. Distances are straight-line.",
+           "fetched_at": datetime.now(timezone.utc).isoformat()}
+    if rows:
+        _OSM_CACHE[key] = (time.time(), out)
+    return out
 
 
 # ------------------------------------------------------------------ Business Profile audit

@@ -28,7 +28,7 @@ class LeadDiscoveryAgent(Agent):
         found = local_seo.osm_competitors(category, lat, lng, i.get("radius_km") or 5,
                                           leadsvc.domain_of(p.website_url or ""))
         if found["status"] == "error":
-            raise RuntimeError(f"OpenStreetMap is not reachable right now: {found['error']}")
+            raise RuntimeError(found["error"])
         existing = db.scalars(select(Lead).where(Lead.project_id == p.id)).all()
         seen = {l.domain for l in existing if l.domain} | {l.name.lower() for l in existing}
         new = []
