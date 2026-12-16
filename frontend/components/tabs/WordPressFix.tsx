@@ -24,6 +24,7 @@ export default function WordPressFix({ project }: { project: Project }) {
   const [busy, setBusy] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [hidden, setHidden] = useState(false);
+  const [opened, setOpened] = useState(false);
   const [n, setN] = useState(0);
   const s = st.data;
   const f = fixes.data?.[0];
@@ -44,7 +45,7 @@ export default function WordPressFix({ project }: { project: Project }) {
       const back = `${window.location.origin}/wordpress?project=${project.id}`;
       const r = await api.get<{ authorize_url: string; auto_return: boolean; site_url: string; login_hidden: boolean }>(
         `/api/projects/${project.id}/integrations/wordpress/authorize?site_url=${encodeURIComponent(form.site_url)}&return_url=${encodeURIComponent(back)}`);
-      setForm((f) => ({ ...f, site_url: r.site_url })); setHidden(r.login_hidden);
+      setHidden(r.login_hidden); setOpened(true);
       if (r.auto_return) { tab?.close(); window.location.href = r.authorize_url; }
       else if (tab) tab.location.href = r.authorize_url;
       else window.open(r.authorize_url, "_blank");
@@ -79,26 +80,28 @@ export default function WordPressFix({ project }: { project: Project }) {
               <p>Connected to <b>{s.info?.name || s.base_url}</b> ({s.base_url}) as <b>{s.username}</b> · {s.info?.roles?.join(", ")} · since {fmtDate(s.created_at)}</p>
               <p>SEO plugin: {s.info?.seo_plugin ? <b>{s.info.seo_plugin === "yoast" ? "Yoast SEO" : "Rank Math"}</b> : "none detected"}
                 {" · "}One-Stop SEO Helper: {s.info?.helper_plugin ? <b className="text-green-700">installed</b> : <>not installed <span className="text-xs text-slate-500">(optional; needed to save meta descriptions)</span></>}</p>
+              <p className="rounded-md border border-green-300 bg-green-50 p-2 text-green-900">Connected. <b>Next:</b> in <i>2. Choose what to fix</i>, tick the kinds of issues you want fixed and click <i>Propose fixes</i>. Each change then appears below in <i>3</i>, one by one: approve it to write it to WordPress, or reject it.</p>
               {!s.info?.helper_plugin && <HelperPlugin />}
               <p className="text-xs text-slate-500">The application password is stored encrypted and is never shown again. You can revoke it any time in WordPress (Users → Profile → Application Passwords).</p>
               <Button variant="secondary" onClick={disconnect}>Disconnect</Button>
             </div>
           ) : (
             <div className="space-y-2">
-              <Field label="Site address"><input className={inputCls} value={form.site_url} onChange={(e) => setForm({ ...form, site_url: e.target.value })} placeholder="https://example.com" /></Field>
-              <div className="rounded-md border border-blue-200 bg-blue-50 p-2 text-sm text-slate-700">
-                <Button onClick={authorize} disabled={authBusy || !form.site_url}>{authBusy ? "Opening…" : "Log in with WordPress"}</Button>
-                <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-xs">
-                  <li>Your own WordPress opens in a new tab. Log in there with your <b>normal</b> username and password (One-Stop SEO never sees them).</li>
-                  <li>Click <i>Yes, I approve of this connection</i>. WordPress makes a password just for One-Stop SEO and shows it.</li>
-                  <li>Copy that password, paste it below with your username, and click <i>Test and connect</i>.</li>
-                </ol>
-                {hidden && <p className="mt-1 rounded bg-amber-100 p-1.5 text-xs text-amber-900">This site hides its login page (a security plugin), so the new tab may say &quot;Page not found&quot;. In that tab, log in at your usual WordPress login address first, then click <i>Log in with WordPress</i> here again.</p>}
-                <p className="mt-1 text-xs text-slate-500">The user needs the Editor or Administrator role. You can revoke access any time in WordPress (Users → Profile → Application Passwords).</p>
+              <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-slate-700">
+                <p className="font-medium text-slate-900">Step 1 · Open your WordPress login</p>
+                <Field label="Your WordPress login page (or site address)"><input className={inputCls} value={form.site_url} onChange={(e) => setForm({ ...form, site_url: e.target.value })} placeholder="https://example.com/wp-login.php or your own login address" /></Field>
+                <Button onClick={authorize} disabled={authBusy || !form.site_url}>{authBusy ? "Opening…" : "Open WordPress login"}</Button>
+                <p className="text-xs text-slate-600">Your WordPress opens in a new tab. Log in there with your <b>normal</b> username and password: you type them into your own site, and One-Stop SEO never sees them. Then click <i>Yes, I approve of this connection</i>.</p>
+                {hidden && <p className="rounded bg-amber-100 p-1.5 text-xs text-amber-900">This site hides its login page (a security plugin), so the new tab may say &quot;Page not found&quot;. Enter your login address above instead (the one you normally open to log in, e.g. https://your-site.com/your-login) and click <i>Open WordPress login</i> again.</p>}
               </div>
-              <Field label="WordPress username"><input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></Field>
-              <Field label="Password WordPress showed you (application password, not your login password)"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
-              <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.length < 8}>{busy ? "Testing…" : "Test and connect"}</Button>
+              <div className={`space-y-2 rounded-md border p-3 text-sm ${opened ? "border-blue-300 bg-white" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
+                <p className="font-medium text-slate-900">Step 2 · Paste the password WordPress shows</p>
+                <p className="text-xs">After you approve, WordPress shows a new password made only for One-Stop SEO (like <code>abcd EFGH 1234 ijkl MNOP 5678</code>). Copy it here with the username you logged in with.</p>
+                <Field label="WordPress username (or email)"><input className={inputCls} value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} autoComplete="off" /></Field>
+                <Field label="Password WordPress showed you"><input type="password" className={inputCls} value={form.app_password} onChange={(e) => setForm({ ...form, app_password: e.target.value })} autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx xxxx xxxx" /></Field>
+                <Button onClick={connect} disabled={busy || !form.site_url || !form.username || form.app_password.replace(/\s/g, "").length < 8}>{busy ? "Connecting…" : "Connect"}</Button>
+                <p className="text-xs text-slate-500">The user needs the Editor or Administrator role. You can revoke access any time in WordPress (Users → Profile → Application Passwords).</p>
+              </div>
               <ErrorText error={error || st.error} />
               {/Helper plugin/i.test(error || "") && <HelperPlugin login />}
               <details className="text-xs text-slate-600">
@@ -114,7 +117,7 @@ export default function WordPressFix({ project }: { project: Project }) {
             </div>
           )}
         </Card>
-        <Card title="2. Propose fixes from your latest audit">
+        <Card title="2. Choose what to fix (from your latest audit)">
           <div className="space-y-1">{KINDS.map(([k, l]) => (
             <label key={k} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={kinds.includes(k)}
               onChange={(e) => setKinds(e.target.checked ? [...kinds, k] : kinds.filter((x) => x !== k))} /> {l}</label>))}</div>
@@ -130,7 +133,7 @@ export default function WordPressFix({ project }: { project: Project }) {
           </div>}
         </Card>
       </div>
-      <h3 className="text-lg font-semibold">3. Review, approve and roll back</h3>
+      <h3 className="text-lg font-semibold">3. Approve or reject each change, one by one</h3>
       <ApprovalsTab key={n} project={project} actions={["wordpress_update"]} />
     </div>
   );

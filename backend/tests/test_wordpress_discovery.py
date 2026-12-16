@@ -122,3 +122,21 @@ def test_refused_login_says_normal_password_is_not_accepted():
         client(site).site_info()
     assert "no user called 'bob'" in wp.refused_message("invalid_username", "bob")
     assert "never your normal login password" in wp.refused_message("", "bob")
+
+
+def test_custom_login_address_opens_login_then_approval(public_dns):
+    """A 'hide login' plugin moves the login form (e.g. to /special): entering that address logs in there and then
+    goes straight to the approval page; the site's home address is what gets connected."""
+    def site(req):
+        if req.url.path.startswith("/wp-json"):
+            return httpx.Response(200, json={"name": "Shop", "home": "https://shop.example.com", "namespaces": ["wp/v2"],
+                                             "authentication": {"application-passwords": {"endpoints": {
+                                                 "authorization": "https://shop.example.com/wp-admin/authorize-application.php"}}}})
+        if req.url.path == "/special":
+            return httpx.Response(301, headers={"location": "https://shop.example.com/special/"})
+        if req.url.path == "/special/":
+            return httpx.Response(200, html='<form name="loginform" id="loginform"><input name="log"><input name="pwd"></form>')
+        return httpx.Response(404, html="<html>Not found</html>")
+    r = wp.authorize_url("https://shop.example.com/special", None, transport=httpx.MockTransport(site))
+    assert r["site_url"] == "https://shop.example.com" and r["login_page"] == "https://shop.example.com/special/"
+    assert r["authorize_url"].startswith("https://shop.example.com/special/?redirect_to=https%3A%2F%2Fshop.example.com%2Fwp-admin%2Fauthorize-application.php")

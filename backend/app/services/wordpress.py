@@ -163,8 +163,39 @@ def authorize_url(site_url: str, return_url: str | None = None, transport: httpx
     if auto:
         params |= {"success_url": return_url, "reject_url": return_url}
     url = str(httpx.URL(page, params=params))
-    return {"authorize_url": url, "auto_return": auto, "site_url": base,
+    home = index.get("home") or index.get("url") if isinstance(index, dict) else None
+    site = home.rstrip("/") if isinstance(home, str) and urlparse(home).hostname == urlparse(base).hostname \
+        and home.startswith("https://") else base
+    login = _login_form_at(site_url.strip(), transport) if base != site else None
+    if login:  # the address entered is the site's (custom) login page: log in there, then straight to approval
+        return {"authorize_url": str(httpx.URL(login, params={"redirect_to": url})), "auto_return": auto,
+                "site_url": site, "login_hidden": False, "login_page": login}
+    return {"authorize_url": url, "auto_return": auto, "site_url": site,
             "login_hidden": _login_page_hidden(url, transport)}
+
+
+def _login_form_at(url: str, transport: httpx.BaseTransport | None) -> str | None:
+    """The address of the WordPress login form at url (e.g. a custom login address such as /special set by a
+    'hide login' plugin), or None if the page there is not a WordPress login form."""
+    try:
+        base = check_site_url(url)
+        with httpx.Client(timeout=15, follow_redirects=False, transport=transport,
+                          headers={"User-Agent": "OneStopSEO-WordPress/1.0"}) as c:
+            r, target = None, base
+            for _ in range(3):
+                r = c.get(target)
+                if r.status_code in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                    nxt = str(r.url.join(r.headers["location"]))
+                    if urlparse(nxt).hostname != urlparse(base).hostname:
+                        return None
+                    target = nxt
+                    continue
+                break
+    except (httpx.HTTPError, WPError):
+        return None
+    if r is None or r.status_code != 200 or 'id="loginform"' not in r.text or 'name="pwd"' not in r.text:
+        return None
+    return str(r.url).split("?", 1)[0]
 
 
 def _login_page_hidden(url: str, transport: httpx.BaseTransport | None) -> bool:

@@ -2,6 +2,8 @@
 import io
 from datetime import datetime, timezone
 
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, Depends, HTTPException, Response, UploadFile
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
@@ -324,6 +326,9 @@ def wordpress_connect(project_id: int, body: WordPressConnectIn, user: User = De
         raise HTTPException(400, str(e))
     if not info["can_edit"]:
         raise HTTPException(400, "This WordPress user cannot edit pages. Use an Editor or Administrator account.")
+    home = (info.get("url") or "").rstrip("/")  # a login or page address was entered: keep the site's home address
+    if home.startswith("https://") and urlparse(home).hostname == urlparse(base).hostname:
+        base = home
     integ = db.scalars(select(Integration).where(Integration.project_id == project_id,
                                                  Integration.kind == "wordpress")).first() or Integration(
         project_id=project_id, kind="wordpress", created_by=user.id)
