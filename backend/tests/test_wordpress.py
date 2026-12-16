@@ -102,7 +102,7 @@ def test_connect_propose_approve_verify_rollback(client, monkeypatch):
     pid = client.post("/api/projects", headers=h, json={"project_name": "WP", "website_url": "https://shop.example.com"}).json()["id"]
     bad = client.post(f"/api/projects/{pid}/integrations/wordpress", headers=h,
                       json={"site_url": "https://shop.example.com", "username": "editor", "app_password": "wrongwrongwrong"})
-    assert bad.status_code == 400 and "refused" in bad.json()["detail"]
+    assert bad.status_code == 400 and "not one of this user's application passwords" in bad.json()["detail"]
     ok = client.post(f"/api/projects/{pid}/integrations/wordpress", headers=h,
                      json={"site_url": "https://shop.example.com", "username": "editor", "app_password": "abcd abcd abcd abcd"})
     assert ok.status_code == 200 and ok.json()["connected"] and ok.json()["info"]["seo_plugin"] == "yoast"

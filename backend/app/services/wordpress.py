@@ -181,6 +181,24 @@ def _login_page_hidden(url: str, transport: httpx.BaseTransport | None) -> bool:
     return r.status_code == 404
 
 
+def refused_message(code: str, username: str) -> str:
+    """WordPress says why it refused an application-password login: tell the user which part to fix."""
+    if code in ("invalid_username", "invalid_email"):
+        return (f"WordPress has no user called '{username}'. Use the login username exactly as in WordPress "
+                "(Users > Profile > Username - not the display name), or the account's email address.")
+    if code == "incorrect_password":
+        return (f"WordPress found the user '{username}', but the password is not one of this user's application "
+                "passwords. Your normal login password never works here. Click 'Log in with WordPress', approve, and "
+                "paste the password WordPress shows - or in WordPress go to Users > Profile > Application Passwords, "
+                "type 'One-Stop SEO', click Add, and paste that.")
+    if code.startswith("application_passwords_disabled"):
+        return ("Application passwords are switched off for this site or this user (often by a security plugin). "
+                "Turn them back on, then connect again.")
+    return ("WordPress refused the username or password" + (f" ({code})" if code else "") + ". It only accepts an "
+            "application password here, never your normal login password: use 'Log in with WordPress' to have "
+            "WordPress create one for you, then connect again.")
+
+
 class WPClient:
     def __init__(self, base_url: str, username: str, app_password: str, transport: httpx.BaseTransport | None = None):
         self.base = base_url.rstrip("/")
@@ -191,6 +209,7 @@ class WPClient:
         self.client = httpx.Client(auth=(username, password), timeout=30, follow_redirects=False, transport=transport,
                                    headers={"User-Agent": "OneStopSEO-WordPress/1.0", "X-OneStop-Authorization": basic})
         self._root: str | None = None
+        self.username = username
 
     def close(self):
         self.client.close()
@@ -223,9 +242,7 @@ class WPClient:
                 pass
             if code == "rest_not_logged_in":  # credentials were sent but WordPress did not log anyone in
                 raise WPError(self._why_not_logged_in())
-            raise WPError("WordPress refused the username or password. It only accepts an application password "
-                          "here, never your normal login password: use 'Log in with WordPress' to have WordPress "
-                          "create one for you, then connect again.")
+            raise WPError(refused_message(code, self.username))
         if r.status_code == 403:
             raise WPError("This WordPress user is not allowed to do that (needs the Editor or Administrator role).")
         if r.status_code == 404:

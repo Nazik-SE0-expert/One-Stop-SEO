@@ -118,5 +118,7 @@ def test_refused_login_says_normal_password_is_not_accepted():
         if req.url.path.startswith("/wp-json"):
             return httpx.Response(401, json={"code": "incorrect_password", "message": "x"})
         return httpx.Response(404)
-    with pytest.raises(wp.WPError, match="never your normal login password"):
+    with pytest.raises(wp.WPError, match="found the user 'editor', but the password is not one of"):
         client(site).site_info()
+    assert "no user called 'bob'" in wp.refused_message("invalid_username", "bob")
+    assert "never your normal login password" in wp.refused_message("", "bob")
