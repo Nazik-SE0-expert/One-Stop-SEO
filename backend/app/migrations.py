@@ -35,10 +35,22 @@ def _m3_task_library_columns(engine: Engine, db: Session) -> None:
     _add_column(engine, "tasks", "progress", "JSON")
 
 
+def _m4_client_hunter_lead_columns(engine: Engine, db: Session) -> None:
+    for col, ddl in [("campaign_id", "INTEGER"), ("city", "VARCHAR(160) DEFAULT ''"), ("rating", "FLOAT"),
+                     ("reviews", "INTEGER"), ("maps_url", "VARCHAR(500) DEFAULT ''"), ("hours", "TEXT DEFAULT ''"),
+                     ("on_google_maps", "BOOLEAN"), ("lead_score", "INTEGER"), ("temperature", "VARCHAR(10) DEFAULT ''"),
+                     ("score_detail", "JSON"), ("analysis", "TEXT DEFAULT ''"), ("analysis_label", "VARCHAR(20) DEFAULT ''"),
+                     ("wa_number", "VARCHAR(30) DEFAULT ''"), ("wa_optin", "BOOLEAN DEFAULT FALSE"),
+                     ("wa_optin_source", "VARCHAR(300) DEFAULT ''"), ("interest", "VARCHAR(20) DEFAULT 'unknown'"),
+                     ("qualified", "BOOLEAN DEFAULT FALSE"), ("last_contacted_at", "TIMESTAMP"), ("last_reply_at", "TIMESTAMP")]:
+        _add_column(engine, "leads", col, ddl)
+
+
 MIGRATIONS = [
     (1, "projects.org_id column", _m1_project_org_column),
     (2, "personal organisation per user + project back-fill", _m2_personal_orgs),
     (3, "tasks.title / kept / progress (Research Library, checkpoints)", _m3_task_library_columns),
+    (4, "leads: Client Hunter columns (map facts, lead score, WhatsApp opt-in)", _m4_client_hunter_lead_columns),
 ]
 
 

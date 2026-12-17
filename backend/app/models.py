@@ -293,6 +293,81 @@ class Lead(Base):
     do_not_contact: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Client Hunter (migration 4). Map facts are only what the provider returned; None = not known.
+    campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    city: Mapped[str] = mapped_column(String(160), default="")
+    rating: Mapped[float | None] = mapped_column(Float, nullable=True)
+    reviews: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    maps_url: Mapped[str] = mapped_column(String(500), default="")
+    hours: Mapped[str] = mapped_column(Text, default="")
+    on_google_maps: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    lead_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    temperature: Mapped[str] = mapped_column(String(10), default="")  # hot | warm | cold | "" (not enough data)
+    score_detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    analysis: Mapped[str] = mapped_column(Text, default="")
+    analysis_label: Mapped[str] = mapped_column(String(20), default="")  # heuristic | ai
+    wa_number: Mapped[str] = mapped_column(String(30), default="")  # E.164 digits, no '+'; "" = no usable number
+    wa_optin: Mapped[bool] = mapped_column(Boolean, default=False)
+    wa_optin_source: Mapped[str] = mapped_column(String(300), default="")
+    interest: Mapped[str] = mapped_column(String(20), default="unknown")  # unknown | interested | not_interested
+    qualified: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_reply_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class HuntCampaign(Base):
+    """One natural-language command, its parsed plan, and its run. Nothing runs before the user approves the plan."""
+    __tablename__ = "hunt_campaigns"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    prompt: Mapped[str] = mapped_column(Text)
+    intent: Mapped[str] = mapped_column(String(20))  # find | analyze | top | draft | send | followup
+    plan: Mapped[dict] = mapped_column(JSON, default=dict)
+    # awaiting_approval | running | paused | stopped | done | failed | rejected
+    status: Mapped[str] = mapped_column(String(20), default="awaiting_approval")
+    progress: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class OutreachMessage(Base):
+    """A WhatsApp message to one lead: drafted, approved by a human, then sent (Cloud API) or sent by hand."""
+    __tablename__ = "outreach_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), index=True)
+    campaign_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    kind: Mapped[str] = mapped_column(String(20), default="first")  # first | followup
+    body: Mapped[str] = mapped_column(Text, default="")
+    label: Mapped[str] = mapped_column(String(20), default="ai")  # ai | template
+    # draft | approved | sent | delivered | read | failed | rejected | sent_manually
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    via: Mapped[str] = mapped_column(String(20), default="")  # cloud_api | manual
+    wa_message_id: Mapped[str] = mapped_column(String(200), default="", index=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    approved_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ChatMessage(Base):
+    """Conversation history with a lead (both directions). Inbound rows come from the WhatsApp webhook."""
+    __tablename__ = "chat_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    lead_id: Mapped[int | None] = mapped_column(ForeignKey("leads.id"), nullable=True, index=True)
+    direction: Mapped[str] = mapped_column(String(5))  # in | out
+    body: Mapped[str] = mapped_column(Text, default="")
+    wa_from: Mapped[str] = mapped_column(String(30), default="")
+    wa_message_id: Mapped[str] = mapped_column(String(200), default="")
+    classification: Mapped[str] = mapped_column(String(20), default="")  # interested | not_interested | opt_out | question | other
+    seen: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class LocalAudit(Base):

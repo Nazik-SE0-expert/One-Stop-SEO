@@ -41,9 +41,16 @@ def test_every_project_route_hides_foreign_data(client):
         db.add(audit)
         db.commit()
         audit_id = audit.id
+        from app.models import HuntCampaign, OutreachMessage
+        camp = HuntCampaign(project_id=pid, user_id=db.get(Project, pid).user_id, prompt="Find 5 plumbers in Lahore",
+                            intent="find", plan={"ready": True, "parsed": {}}, status="awaiting_approval")
+        msg = OutreachMessage(project_id=pid, lead_id=lead, body="Private draft")
+        db.add_all([camp, msg])
+        db.commit()
+        camp_id, msg_id = camp.id, msg.id
     ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
            "lead_id": lead, "n": 0, "item_id": 1, "result_id": result_id,
-           "audit_id": audit_id, "section": "pagespeed"}
+           "audit_id": audit_id, "section": "pagespeed", "cid": camp_id, "mid": msg_id, "action": "approve"}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)
@@ -130,7 +137,7 @@ def test_migration_moves_old_projects_into_personal_orgs(tmp_path):
         c.execute(text("INSERT INTO projects (id, user_id, project_name) VALUES (7, 1, 'Legacy')"))
     from app.db import Base
     Base.metadata.create_all(bind=eng)  # what startup does: new tables only
-    assert run_migrations(eng) == [1, 2, 3]
+    assert run_migrations(eng) == [1, 2, 3, 4]
     assert run_migrations(eng) == []  # idempotent
     with eng.begin() as c:
         org_id = c.execute(text("SELECT org_id FROM projects WHERE id = 7")).scalar()

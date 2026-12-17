@@ -15,6 +15,7 @@ A module is marked **verified** only after it was run with a real input in the b
 | R5 Design Suggester | to do | |
 | R6 AI Visibility | to do | |
 | R7 Local SEO + GBP | **part done**: live Local SEO audit (2026-12-16), research engine v2 (2026-12-17); Google Business Profile API still to do | Live audits in the browser of 2 real businesses (Dubai tour operator, Lahore hospital): 120-130 s each, PDF downloaded (48 KB, 57 KB), mobile without horizontal scroll, no page errors. 173 backend tests (5 new). Details below. |
+| Client Hunter (new, 2026-12-17) | **done**: Maps lead hunting + WhatsApp outreach with approval | Live: 4 commands run through the real API and browser (Chicago movers, Dubai restaurants with poor-SEO sites: 272 examined / 31 websites checked, Lahore electricians, Karachi dentists); plan -> approve -> pause -> resume -> finished; every tab, lead drawer, outreach approval and "Open in WhatsApp" link, Excel/CSV export, mobile without scroll, no page errors. 9 new backend tests. Details below. |
 | R8 Visual polish | to do | |
 | R9 E2E tests + docs | to do | |
 
@@ -207,3 +208,31 @@ areas 15.
 Not built (needs paid or owner-authorised access): Google Maps rank positions (DataForSEO), live GBP reviews/posts
 (GBP API approval), backlinks (Search Console / Bing Webmaster for own sites, or a paid provider), Foursquare (API changed
 in 2025, not verified).
+
+
+## Client Hunter: Google Maps client hunting + WhatsApp outreach (2026-12-17)
+
+New sidebar module **Client Hunter** (`/client-hunter`). The user types a command; the app reads it into a plan,
+shows it with every warning, and runs **only after approval**. Pause / resume / stop at any time.
+
+**Architecture**: `services/hunt_prompt.py` (command -> parameters: fixed rules; an optional AI reading is accepted
+only where its value is written in the command) -> `services/hunter.py` (plan, discovery, filters, website check,
+score, drafts, sending rules, campaign worker thread, webhook handling) -> `routers/hunter.py` (API + webhook) ->
+`frontend/components/hunter/ClientHunter.tsx` (tabs: Command, Dashboard, Leads, Outreach, Inbox & follow-ups,
+Activity, Settings). Tables: `hunt_campaigns`, `outreach_messages`, `chat_messages`; migration 4 adds Client
+Hunter columns to `leads` (rating, reviews, Maps URL, hours, lead score, temperature, WhatsApp number/opt-in, interest).
+
+| Requirement | How |
+|---|---|
+| Find businesses by niche, location, number, rating, reviews, website, GBP | Google Places Text Search (New) when `GOOGLE_PLACES_API_KEY` is set (billable after Google's free monthly cap), otherwise OpenStreetMap (Overpass with exact niche tags, falling back to Nominatim search when the map servers are down) + Geoapify. A state/country is searched city by city (largest first); a city widens once from 12 to 25 km only if more leads are needed. |
+| Never change the request | Niche, location, number and filters come from the user's words. A filter the data cannot confirm (rating on OpenStreetMap) **excludes** the business and is counted; the plan warns before approval. A short result says so; nothing is relaxed. A source outage is reported as an outage, never as "no businesses". |
+| Business analysis | Public home page check (robots.txt respected, no bot-protection bypass) + listing facts; short plain summary (rule-based) or AI analysis on demand from those facts only. |
+| Lead score 0-100, hot/warm/cold | Website opportunity 35, Google listing gaps 20, activity (reviews) 15, contact 15, fit 15; unmeasured parts left out; < 50 measurable points = no score; hot >= 65 needs a phone or e-mail. Every part and reason shown. |
+| WhatsApp | Official Cloud API only (token encrypted, verified against Meta when connecting). Drafts -> human approval -> send. API sending only with recorded opt-in (or the lead wrote first), template outside the 24-hour window, daily cap, opt-outs (STOP etc.) mark "do not contact" and cancel pending drafts. Without opt-in or connection: "Open in WhatsApp" (wa.me) link for the user to send from their own phone. Webhook verifies `X-Hub-Signature-256`, stores replies once, classifies them (interested / opt-out / question), updates delivery statuses. |
+| Sender identity | Messages are only drafted after the user fills "Your outreach profile" (their business name and services), so outreach never goes out under a client project's name. |
+| Dashboard, database, export, log | KPIs (hot/warm/cold, by location, category, website availability, SEO opportunity, sent, replies, interested, opted out, qualified, converted, follow-ups due); searchable/sortable/filterable lead table with selection; CSV and Excel (.xlsx) export; activity log of every command, approval, send and reply. |
+
+**Not built / limits**: Google Maps itself is never scraped; without a Places key there are no Google ratings,
+reviews or profile status. Whether a number is on WhatsApp is only known when Meta accepts a message. "Ranks for
+local keywords" per lead is not checked (would need a paid SERP API per lead). No automatic sending rules (every send
+is a human action). Replies to messages the user sent by hand from their phone are not visible to the app.

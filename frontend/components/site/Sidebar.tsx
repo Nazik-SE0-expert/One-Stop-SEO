@@ -8,7 +8,7 @@ import { Logo, useSession } from "./SiteHeader";
 
 /** The platform's only navigation: a fixed left sidebar (drawer on small screens). */
 export type NavItem = { href: string; label: string; icon: string; hint?: string };
-/** The 10 modules, in this order and with these names (RankForge v2 brief). */
+/** The main modules (RankForge v2 brief), plus Client Hunter after Local SEO. */
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z" },
   { href: "/content", label: "Content Writer", icon: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" },
@@ -16,6 +16,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/audit", label: "Website Audit", icon: "M9 12l2 2 4-4M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" },
   { href: "/geo", label: "AI Visibility Checker", icon: "M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z", hint: "LLMs & AI Overviews" },
   { href: "/local-seo", label: "Local SEO Research", icon: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" },
+  { href: "/client-hunter", label: "Client Hunter", icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M11 8v6M8 11h6", hint: "Maps leads + WhatsApp" },
   { href: "/gbp", label: "Google Business Profile", icon: "M3 9l1-5h16l1 5M3 9h18M3 9a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0M5 12v8h14v-8M10 20v-5h4v5" },
   { href: "/design", label: "Website Design Suggester", icon: "M12 3a9 9 0 0 0 0 18c1 0 1.5-.7 1.5-1.5 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.8.7-1.5 1.5-1.5H16a5 5 0 0 0 5-5c0-4.4-4-8-9-8zM7.5 11a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM10.5 7.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM15 7.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" },
   { href: "/library", label: "Research Library", icon: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5v15zM9 7h7M9 11h5" },

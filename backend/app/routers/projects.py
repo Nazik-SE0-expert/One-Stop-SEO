@@ -13,8 +13,8 @@ from sqlalchemy.orm import Session
 from ..agents import content_pipeline, orchestrator
 from ..config import settings
 from ..db import get_db
-from ..models import (AgentResult, Approval, AuditIssue, AuditLog, BacklinkProspect, Competitor, Contact,
-                      CrawledPage, GeneratedPage, Integration, Keyword, Lead, MonitorSchedule, Project, SavedKeyword, Task, User)
+from ..models import (AgentResult, Approval, AuditIssue, AuditLog, BacklinkProspect, ChatMessage, Competitor, Contact,
+                      CrawledPage, HuntCampaign, OutreachMessage, GeneratedPage, Integration, Keyword, Lead, MonitorSchedule, Project, SavedKeyword, Task, User)
 from ..schemas import (ApprovalOut, ContactIn, ContentDraftIn, ContactOut, DecisionIn, OrchestrateIn, PageUpdateIn, ProjectIn,
                        ProjectOut, ScheduleIn, TaskOut, WorkflowIn)
 from ..services.issue_guide import guide
@@ -29,7 +29,8 @@ router = APIRouter(prefix="/api", tags=["projects"])
 
 def delete_project_data(db: Session, project_id: int) -> None:
     for model in (Approval, AgentResult, CrawledPage, AuditIssue, Keyword, Competitor, BacklinkProspect,
-                  GeneratedPage, Contact, AuditLog, MonitorSchedule, Integration, Lead, SavedKeyword):
+                  GeneratedPage, Contact, AuditLog, MonitorSchedule, Integration, ChatMessage, OutreachMessage,
+                  HuntCampaign, Lead, SavedKeyword):
         db.execute(delete(model).where(model.project_id == project_id))
     db.execute(delete(Task).where(Task.project_id == project_id, Task.parent_id.is_not(None)))
     db.execute(delete(Task).where(Task.project_id == project_id))

@@ -85,6 +85,13 @@ class Settings(BaseSettings):
     # needs a Google Cloud billing account. One call per audit. Leave empty to never use it.
     google_places_api_key: str = ""
 
+    # WhatsApp Business Platform (Cloud API, Meta). The per-project access token is stored encrypted in the database
+    # (Settings in Client Hunter); these two are app-wide, for the incoming webhook:
+    whatsapp_verify_token: str = ""      # any random string; the same value goes in Meta's webhook settings
+    whatsapp_app_secret: str = ""        # Meta app secret: verifies the X-Hub-Signature-256 of every webhook call
+    whatsapp_api_version: str = "v24.0"  # Graph API version used for /messages
+    whatsapp_daily_limit: int = 50       # most Cloud API messages per project per day (own safety cap)
+
     # Monitoring Agent: background scheduler that re-runs monitoring for projects that enabled it.
     monitor_scheduler_enabled: bool = True
     monitor_check_interval_seconds: int = 300
