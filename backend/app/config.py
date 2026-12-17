@@ -78,6 +78,12 @@ class Settings(BaseSettings):
 
     # Google PageSpeed Insights (optional key; works without one at low volume).
     pagespeed_api_key: str = ""
+    # Local SEO audit: extra competitor sources (both optional).
+    # Geoapify Places: free plan 3,000 credits/day, no card (https://myprojects.geoapify.com).
+    geoapify_api_key: str = ""
+    # Google Places API (New): billable after Google's monthly free cap (1,000 Text Search Enterprise calls);
+    # needs a Google Cloud billing account. One call per audit. Leave empty to never use it.
+    google_places_api_key: str = ""
 
     # Monitoring Agent: background scheduler that re-runs monitoring for projects that enabled it.
     monitor_scheduler_enabled: bool = True

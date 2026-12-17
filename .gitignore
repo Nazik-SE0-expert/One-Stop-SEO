@@ -4,6 +4,7 @@ backend/*.db
 __pycache__/
 .pytest_cache/
 frontend/node_modules/
+tools/*/node_modules/
 frontend/.next/
 *.db-journal
 *.db-wal

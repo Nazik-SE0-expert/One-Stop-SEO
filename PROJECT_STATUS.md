@@ -14,7 +14,7 @@ A module is marked **verified** only after it was run with a real input in the b
 | R4b Audit on any site + all sections re-tested | **done** | Crawler run on 22 real sites, 9 sections run through the live API on 6 sites (before and after the fixes), real audits in the browser on 4 sites, every page opened for errors. Details below. 149 backend tests (9 new). |
 | R5 Design Suggester | to do | |
 | R6 AI Visibility | to do | |
-| R7 Local SEO + GBP | **part done**: live Local SEO audit (2026-12-16); Google Business Profile API still to do | Live audits in the browser of 2 real businesses (Dubai tour operator, Lahore hospital): 120-130 s each, PDF downloaded (48 KB, 57 KB), mobile without horizontal scroll, no page errors. 173 backend tests (5 new). Details below. |
+| R7 Local SEO + GBP | **part done**: live Local SEO audit (2026-12-16), research engine v2 (2026-12-17); Google Business Profile API still to do | Live audits in the browser of 2 real businesses (Dubai tour operator, Lahore hospital): 120-130 s each, PDF downloaded (48 KB, 57 KB), mobile without horizontal scroll, no page errors. 173 backend tests (5 new). Details below. |
 | R8 Visual polish | to do | |
 | R9 E2E tests + docs | to do | |
 
@@ -182,3 +182,28 @@ API: `POST /api/local-audits` (runs in the background, max 2 at once per user), 
 the tenancy sweep covers `audit_id`.
 
 Still to do for R7: Google Business Profile OAuth (needs Google's API access approval), live review and post data.
+
+## R7b: Local SEO research engine v2 (2026-12-17)
+
+Why the Tilila Travel audit was empty, and what changed:
+
+| Problem seen | Cause | Fix |
+|---|---|---|
+| 0 competitors | The typed address failed to geocode, so "Morocco" was used: the centre of the country (Atlas mountains) | Address tried whole, then part by part; country/region-level results are reported as "too broad" and never searched around; the form asks for a city |
+| "Audit complete" with no data | Status was "done" whatever failed | Status Complete / Partially complete / Incomplete / Failed + data coverage %, checked / unchecked items, sections without data |
+| Website "unavailable" | Cloudflare bot check (HTTP 403 "Just a moment") on every page | Not bypassed (no browser disguise, no archived copies). The report explains how the owner allows OneStopSEO-Bot in Cloudflare, and flags that AI crawlers may be blocked too |
+| Speed "unavailable" | Google PSI's shared keyless quota (429) | Free fallback: local Lighthouse (tools/lighthouse, Apache-2.0) with Chrome; free PAGESPEED_API_KEY still recommended. Lighthouse is skipped on bot-checked sites (it would measure the bot page) |
+| No target areas | None entered | Suggested areas from OpenStreetMap (Overpass, Nominatim reverse fallback) + "Suggest areas" button in the form |
+| Map noise (estate agents for "Travel Agent") | Tag regex matched any word | Tags must match every word (stems); one combined request for all categories + map synonyms (tour operator -> travel agency, liquor -> alcohol, smoke shop -> tobacco) |
+
+New sections: local keyword research (Google suggestions grouped by intent, landing page match, keyword gap vs competitor
+home pages; volume/KD only with DataForSEO), per-area competitor counts and opportunity, AI recommendations (LLM given
+only the audit's evidence; items without evidence dropped), 30/60/90-day plan, data-source list per audit, provider
+catalogue (`GET /api/local-audit-providers`), area suggestions (`GET /api/local-audit-areas`), per-section retry
+(`POST /api/local-audits/{id}/retry/{section}`). Optional keys: GEOAPIFY_API_KEY (free plan), GOOGLE_PLACES_API_KEY
+(billable after Google's free cap). Weights: Business Profile 20, website 25, performance 10, competitors 15, keywords 15,
+areas 15.
+
+Not built (needs paid or owner-authorised access): Google Maps rank positions (DataForSEO), live GBP reviews/posts
+(GBP API approval), backlinks (Search Console / Bing Webmaster for own sites, or a paid provider), Foursquare (API changed
+in 2025, not verified).

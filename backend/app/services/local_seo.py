@@ -199,15 +199,23 @@ def _dist_km(lat1, lng1, lat2, lng2) -> float:
     return round(2 * r * math.asin(math.sqrt(a)), 2)
 
 
-def overpass_query(keyword: str, lat: float, lng: float, radius_km: float) -> str:
-    rad = int(max(0.2, min(radius_km, 25)) * 1000)
+def _overpass_parts(keyword: str) -> str:
     words = [re.escape(w) for w in re.findall(r"[A-Za-z0-9]{3,}", keyword or "")][:4] or ["shop"]
-    rx = "|".join(words).replace('"', "")
-    name_all = "".join(f'["name"~"{w}",i]' for w in words)  # names must contain every word; tags any one
+    # tags must match every word of the category, in order, by stem ("Travel Agent" -> trave.*agen matches
+    # travel_agency and travel_agent, but not estate_agent)
+    stems = [w[:-1] if len(w) > 4 else w for w in words]
+    rx = ".*".join(stems).replace('"', "")
+    name_all = "".join(f'["name"~"{w}",i]' for w in words)  # names must contain every word
+    return (f'nwr.a{name_all};nwr.a["shop"~"{rx}",i];nwr.a["amenity"~"{rx}",i];nwr.a["tourism"~"{rx}",i];'
+            f'nwr.a["office"~"{rx}",i];nwr.a["craft"~"{rx}",i];')
+
+
+def overpass_query(keyword: str, lat: float, lng: float, radius_km: float) -> str:
+    """keyword may hold several categories separated by '|': one request finds them all."""
+    rad = int(max(0.2, min(radius_km, 25)) * 1000)
+    parts = "".join(_overpass_parts(k) for k in [k for k in keyword.split("|") if k.strip()][:6] or ["shop"])
     # One area filter, then cheap tag regexes on that set (much lighter for the public servers than 6 around-scans).
-    return (f'[out:json][timeout:25];nwr(around:{rad},{lat},{lng})["name"]->.a;'
-            f'(nwr.a{name_all};nwr.a["shop"~"{rx}",i];nwr.a["amenity"~"{rx}",i];nwr.a["tourism"~"{rx}",i];'
-            f'nwr.a["office"~"{rx}",i];nwr.a["craft"~"{rx}",i];);out center tags 80;')
+    return f'[out:json][timeout:25];nwr(around:{rad},{lat},{lng})["name"]->.a;({parts});out center tags 80;'
 
 
 def parse_overpass(data: dict, lat: float, lng: float, own_domain: str = "") -> list[dict]:
@@ -228,7 +236,7 @@ def parse_overpass(data: dict, lat: float, lng: float, own_domain: str = "") -> 
                     "phone": t.get("phone") or t.get("contact:phone") or "", "opening_hours": t.get("opening_hours", ""),
                     "email": t.get("email") or t.get("contact:email") or "",
                     "address": ", ".join(x for x in (t.get("addr:housenumber"), t.get("addr:street"), t.get("addr:city")) if x),
-                    "distance_km": _dist_km(lat, lng, plat, plng) if plat and plng else None,
+                    "distance_km": _dist_km(lat, lng, plat, plng) if plat and plng else None, "lat": plat, "lng": plng,
                     "osm_url": f"https://www.openstreetmap.org/{el.get('type')}/{el.get('id')}",
                     "listing_completeness": round(100 * sum(fields.values()) / len(fields)), "fields": fields})
     return sorted(out, key=lambda r: (r["distance_km"] is None, r["distance_km"] or 0))[:40]
@@ -302,7 +310,7 @@ def osm_competitors(keyword: str, lat: float, lng: float, radius_km: float = 5, 
             time.sleep(4)
     if rows is None:
         try:
-            rows = nominatim_places(keyword, lat, lng, radius_km, own_domain)
+            rows = nominatim_places(keyword.split("|")[0], lat, lng, radius_km, own_domain)
             source = "OpenStreetMap contributors (ODbL), Nominatim search (the Overpass servers were busy)"
         except (httpx.HTTPError, ValueError) as e:
             errs.append(f"nominatim.openstreetmap.org: {type(e).__name__}")

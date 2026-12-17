@@ -2,7 +2,7 @@
 action plan and where every number came from."""
 from __future__ import annotations
 
-from .local_audit import SECTION_NAMES, SIGNAL_LABELS
+from .local_audit import SECTION_NAMES, SIGNAL_LABELS, WEIGHTS
 from .report import render_pdf
 
 
@@ -27,10 +27,19 @@ def build_pdf(a) -> bytes:
         ["Business Profile link", i.get("gbp_url") or "-"], ["Competitor radius", f"{i.get('radius_km', 5):g} km"],
         ["Target areas", ", ".join(i.get("areas") or []) or "-"]])]})
 
+    st = r.get("audit") or {}
+    if st:
+        secs.append({"title": "Audit status", "label": "", "blocks": [("table", ["Item", "Value"], [
+            ["Status", st.get("label", "")], ["Data coverage", f"{st.get('coverage', 0)}% of sections returned data"],
+            ["Items checked / not checked", f"{st['items']['checked']} / {st['items']['unchecked']}"],
+            ["Sections without data", ", ".join(st["items"]["unavailable_sections"]) or "none"],
+            ["Critical / warnings / opportunities", f"{st['counts']['failed_checks']} / {st['counts']['warnings']} / {st['counts']['opportunities']}"],
+            ["Last updated", st.get("updated_at", "")[:19].replace("T", " ") + " UTC"]])]})
+
     ov = r.get("overall") or {}
     rows = [["Overall Local SEO score", _score(ov.get("score")), "weighted average of scored sections"]]
-    for k, name in SECTION_NAMES.items():
-        s = r.get(k) or {}
+    for k in WEIGHTS:
+        name, s = SECTION_NAMES[k], r.get(k) or {}
         rows.append([name, _score(s.get("score")), s.get("why") or s.get("score_note") or ""])
     secs.append({"title": "Scores", "label": "heuristic", "blocks": [("table", ["Score", "Value", "How / why"], rows),
                                                                      ("p", ov.get("note", ""))]})
@@ -65,10 +74,12 @@ def build_pdf(a) -> bytes:
         blocks.append(("ul", [f"{SIGNAL_LABELS[k]}: {_yn(v)}" for k, v in w["home_signals"].items()]))
         if w.get("top_issues"):
             blocks.append(("h3", "Most common issues"))
-            blocks.append(("ul", [f"[{t['severity']}] {t['label']} ({t['pages']} pages)" for t in w["top_issues"]]))
+            blocks.append(("ul", [f"[{t['severity']}] {t['label']} ({t['pages']} pages, e.g. {t['example']})"
+                                  + (f" Why: {t['why']} Fix: {t['fix']}" if t.get("why") else "") for t in w["top_issues"]]))
         secs.append({"title": "Website SEO", "label": "measured", "blocks": blocks})
     else:
-        secs.append({"title": "Website SEO", "label": "", "blocks": [("p", "Unavailable: " + w.get("why", ""))]})
+        secs.append({"title": "Website SEO", "label": "", "blocks": [("p", "Unavailable: " + w.get("why", ""))]
+                     + ([("p", "How to allow the audit: " + w["how_to_allow"])] if w.get("how_to_allow") else [])})
 
     ps = r.get("pagespeed") or {}
     if ps.get("status") == "ok":
@@ -77,7 +88,8 @@ def build_pdf(a) -> bytes:
                    + [[k, v] for k, v in (ps.get("lab") or {}).items()])]
         blocks.append(("p", "Real-user Core Web Vitals: " + (", ".join(f"{k} {v['p75']} ({v['category']})" for k, v in ps["field"].items())
                               if ps.get("field") else ps.get("field_note") or "not available")))
-        secs.append({"title": "Speed and Core Web Vitals (mobile)", "label": "provider", "blocks": blocks})
+        blocks.append(("p", f"Source: {ps.get('provider', '')}. {ps.get('fallback_note') or ''} {ps.get('caution') or ''}".strip()))
+        secs.append({"title": "Speed and Core Web Vitals (mobile)", "label": ps.get("label", "provider"), "blocks": blocks})
     else:
         secs.append({"title": "Speed and Core Web Vitals", "label": "", "blocks": [("p", "Unavailable: " + ps.get("why", ""))]})
 
@@ -89,11 +101,16 @@ def build_pdf(a) -> bytes:
 
     comp = r.get("competitors") or {}
     if comp.get("status") in ("ok", "no_data"):
-        blocks = [("p", f"{comp['count']} '{comp['keyword']}' businesses within {comp['radius_km']:g} km. "
-                        f"Your business on the map: {_yn(comp['you_on_map'])}. {comp.get('reviews_note', '')}")]
+        blocks = [("p", f"{comp['count']} '{comp['keyword']}' businesses within {comp['radius_km']:g} km "
+                        f"(sources: {comp.get('source', '')}). Your business on these map sources: {_yn(comp.get('you_on_map'))}. "
+                        f"{comp.get('reviews_note', '')} {comp.get('rankings_note', '')}")]
+        ins = comp.get("insights") or {}
+        if ins.get("strongest"):
+            blocks.append(("p", f"Strongest competitor: {ins['strongest']['name']} ({ins['strongest']['why']}). {ins.get('rule', '')}"))
         if comp.get("competitors"):
             blocks.append(("table", ["Competitor", "Distance", "Website", "Strengths", "Weaknesses"], [
-                [c["name"], f"{c['distance_km']} km" if c.get("distance_km") is not None else "-", c.get("domain") or "-",
+                [c["name"], f"{c['distance_km']} km" if c.get("distance_km") is not None else "-",
+                 (c.get("domain") or "-") + (f" ({c['reviews']} reviews, {c.get('rating')})" if c.get("reviews") is not None else ""),
                  ", ".join(c.get("strengths") or []) or "-", ", ".join(c.get("weaknesses") or []) or "-"] for c in comp["competitors"]]))
         if comp.get("signal_table"):
             blocks.append(("table", ["Signal", "You", "Competitors with it"], [
@@ -118,16 +135,56 @@ def build_pdf(a) -> bytes:
             blocks.append(("ul", [f"{k}: {', '.join(v) or '-'}" for k, v in ideas.items()]))
         secs.append({"title": "Target area coverage", "label": "measured", "blocks": blocks})
     else:
-        secs.append({"title": "Target area coverage", "label": "", "blocks": [("p", "Unavailable: " + ar.get("why", ""))]})
+        secs.append({"title": "Target area coverage", "label": "", "blocks": [("p", "Not scored: " + ar.get("why", ""))]})
+    sug = (ar.get("suggested") or {}).get("areas") or []
+    if sug:
+        secs.append({"title": "Suggested areas near the business", "label": "provider", "blocks": [
+            ("p", f"From {ar['suggested'].get('source', 'OpenStreetMap')}. Add the areas you really serve and run the audit again."),
+            ("ul", [f"{x['name']} ({x['kind']}" + (f", {x['distance_km']} km" if x.get("distance_km") is not None else "") + ")" for x in sug])]})
 
-    sources = []
-    for k in ("website", "pagespeed", "location", "competitors", "gbp", "areas"):
-        s = r.get(k) or {}
-        sources.append(f"{k}: {s.get('source') or '-'} ({'unavailable: ' + s['why'] if s.get('status') == 'unavailable' else s.get('label', '')})")
+    kw = r.get("keywords") or {}
+    if kw.get("status") == "ok":
+        blocks = [("p", kw.get("volume_note", "") + " " + kw.get("intent_note", "")),
+                  ("table", ["Keyword", "Intent", "Priority", "Landing page"], [
+                      [x["keyword"], x["intent"].replace("_", " "), x["priority"], x["landing_page"] or f"create {x['recommended_page']}"]
+                      for x in kw["keywords"][:40]])]
+        gap = kw.get("gap") or {}
+        if gap.get("terms"):
+            blocks += [("h3", "Keyword gap vs competitors (rule-based)"), ("ul", [f"{t['term']} - used by {', '.join(t['competitors'])}" for t in gap["terms"]])]
+        secs.append({"title": "Local keyword research", "label": "provider", "blocks": blocks})
+    else:
+        secs.append({"title": "Local keyword research", "label": "", "blocks": [("p", "Unavailable: " + kw.get("why", "not run"))]})
+
+    ai = r.get("ai") or {}
+    if ai.get("status") == "ok":
+        blocks = [("p", ai.get("summary", "")), ("p", ai.get("note", ""))]
+        for x in ai["recommendations"]:
+            blocks += [("h3", f"[{x['priority']}] {x['problem']}"), ("ul", [f"Category: {x['category']}", f"Evidence: {x['evidence']}",
+                       f"Why it matters: {x['why']}", f"Action: {x['action']}", f"Expected benefit: {x['benefit']}", f"Difficulty: {x['difficulty']}"])]
+        secs.append({"title": "AI recommendations", "label": "ai", "blocks": blocks})
+    else:
+        secs.append({"title": "AI recommendations", "label": "", "blocks": [("p", "Unavailable: " + ai.get("why", "not run"))]})
+
+    p90 = r.get("plan_90") or {}
+    if p90:
+        blocks = []
+        for k in ("days_1_30", "days_31_60", "days_61_90"):
+            blocks.append(("h3", p90[k]["title"]))
+            blocks.append(("table", ["Task", "Where", "Priority", "Effort", "Status", "Expected outcome"], [
+                [f"{t['title']}: {t['action']}", t["target"], t["priority"], t["effort"], t["status"], t["outcome"]] for t in p90[k]["tasks"]]
+                or [["Nothing from this audit's evidence for this period", "-", "-", "-", "-", "-"]]))
+        secs.append({"title": "30/60/90-day plan", "label": "heuristic", "blocks": blocks})
+
+    sources = [f"{x['name']}: {x['status']}" + (f" - {x['detail']}" if x.get("detail") else "") for x in r.get("sources_used") or []]
+    if not sources:
+        for k in ("website", "pagespeed", "location", "competitors", "gbp", "areas"):
+            s = r.get(k) or {}
+            sources.append(f"{k}: {s.get('source') or '-'} ({'unavailable: ' + s['why'] if s.get('status') == 'unavailable' else s.get('label', '')})")
     secs.append({"title": "Data sources and notes", "label": "", "blocks": [("ul", sources), ("p",
-        "Measured = read from the website by our crawler. Provider-reported = from Google PageSpeed, OpenStreetMap or "
-        "Google suggestions. Rule-based = our documented checklist scoring. Unavailable data is shown as such and is "
-        "never estimated.")]})
+        "Measured = read or tested by One-Stop SEO. Provider-reported = from Google PageSpeed, OpenStreetMap, Google "
+        "suggestions or another API. Owner-provided = details typed in by the business. Rule-based = our documented "
+        "checklist scoring. AI = written by a model from this audit's evidence only. Unavailable data is shown as such "
+        "and is never estimated. Costs: free sources only unless a paid key is configured.")]})
 
     return render_pdf(f"Local SEO audit: {a.business_name}", f"{a.website} - audit finished {when} - One-Stop SEO",
-                      "Labels: Measured, Provider-reported, Rule-based. Scores are project-defined, not Google metrics.", secs)
+                      "Labels: Measured, Provider-reported, Owner-provided, Rule-based, AI. Scores are project-defined, not Google metrics.", secs)

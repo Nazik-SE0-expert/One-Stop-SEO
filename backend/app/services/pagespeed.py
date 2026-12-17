@@ -32,7 +32,11 @@ def run(url: str, strategy: str = "mobile") -> dict:
     if r.status_code >= 400:
         raise RuntimeError(f"PageSpeed Insights error {r.status_code}: {r.text[:200]}")
     data = r.json()
-    lh = data.get("lighthouseResult", {})
+    return parse_lighthouse(data.get("lighthouseResult", {}), data, url, strategy)
+
+
+def parse_lighthouse(lh: dict, data: dict, url: str, strategy: str) -> dict:
+    """Scores, lab metrics, opportunities and SEO audits from a Lighthouse result (PSI or a local run)."""
     cats = {k: round(v["score"] * 100) if v.get("score") is not None else None
             for k, v in lh.get("categories", {}).items()}
     audits = lh.get("audits", {})
@@ -42,12 +46,15 @@ def run(url: str, strategy: str = "mobile") -> dict:
          for a in audits.values()
          if a.get("details", {}).get("type") == "opportunity" and (a.get("score") or 1) < 0.9],
         key=lambda o: o["title"] or "")[:10]
+    seo_ids = [r.get("id") for r in (lh.get("categories", {}).get("seo", {}).get("auditRefs") or []) if r.get("weight")]
+    seo_failed = [{"id": i, "title": audits[i].get("title")} for i in seo_ids
+                  if i in audits and audits[i].get("score") is not None and audits[i]["score"] < 1]
     field = {}
     for k, name in FIELD_METRICS.items():
-        m = data.get("loadingExperience", {}).get("metrics", {}).get(k)
+        m = (data or {}).get("loadingExperience", {}).get("metrics", {}).get(k)
         if m:
             field[name] = {"p75": m.get("percentile"), "category": m.get("category")}
     return {"url": url, "strategy": strategy, "scores": cats, "lab": lab, "field": field or None,
             "field_note": None if field else "Not enough real-user data from Google for this URL.",
-            "opportunities": opportunities, "provider": "Google PageSpeed Insights",
+            "opportunities": opportunities, "seo_failed": seo_failed, "provider": "Google PageSpeed Insights",
             "fetched_at": lh.get("fetchTime")}

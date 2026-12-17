@@ -1,0 +1,8 @@
+{
+  "name": "onestop-seo-lighthouse",
+  "private": true,
+  "description": "Local Lighthouse (open source, Apache-2.0) used by the Local SEO audit when Google PageSpeed Insights is unavailable.",
+  "dependencies": {
+    "lighthouse": "^12.0.0"
+  }
+}

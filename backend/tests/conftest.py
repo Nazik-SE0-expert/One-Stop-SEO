@@ -111,6 +111,12 @@ def _no_live_osm(monkeypatch):
     from app.services import local_seo, rank_grid
     monkeypatch.setattr(local_seo, "osm_competitors", lambda *a, **k: {"status": "no_data", "places": [], "source": "test"})
     monkeypatch.setattr(rank_grid, "geocode", lambda q: [])
+    from app.services import local_sources as ls  # Local SEO audit sources: no map, Lighthouse, Geoapify or Google calls
+    monkeypatch.setattr(ls, "geocode_detailed", lambda q, country="": [])
+    monkeypatch.setattr(ls, "suggest_areas", lambda *a, **k: {"status": "unavailable", "areas": [], "why": "test"})
+    monkeypatch.setattr(ls, "lighthouse_run", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("Lighthouse is off in tests")))
+    monkeypatch.setattr(ls, "geoapify_places", lambda *a, **k: {"status": "not_configured", "places": []})
+    monkeypatch.setattr(ls, "google_places", lambda *a, **k: {"status": "not_configured", "places": []})
 
 
 @pytest.fixture(autouse=True)

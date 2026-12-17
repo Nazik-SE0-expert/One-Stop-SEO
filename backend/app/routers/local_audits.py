@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import SessionLocal, get_db
 from ..models import LocalAudit, User
 from ..security import get_current_user, log_action
-from ..services import local_audit
+from ..services import local_audit, local_sources
 
 router = APIRouter(prefix="/api", tags=["local-audits"])
 _executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="local-audit")
@@ -81,6 +81,7 @@ def _out(a: LocalAudit, full: bool = True) -> dict:
          "created_at": a.created_at.isoformat() if a.created_at else None,
          "finished_at": a.finished_at.isoformat() if a.finished_at else None,
          "overall": (a.result or {}).get("overall", {}).get("score"),
+         "audit_status": ((a.result or {}).get("audit") or {}).get("label"),
          "error": a.error or ("The audit was interrupted (the server restarted). Run it again." if status != a.status else "")}
     if full:
         d.update({"inputs": a.inputs, "steps": a.steps, "step_labels": local_audit.STEP_LABELS,
@@ -121,6 +122,61 @@ def _run(audit_id: int) -> None:
             row.result, row.status, row.error = result, status, error
             row.finished_at = datetime.now(timezone.utc)
             db.commit()
+
+
+def _retry(audit_id: int, section: str) -> None:
+    with SessionLocal() as db:
+        a = db.get(LocalAudit, audit_id)
+        if not a:
+            return
+        result, inputs = dict(a.result or {}), dict(a.inputs)
+    try:
+        result = local_audit.rerun(result, inputs, section)
+        status = "ok"
+    except Exception as e:  # the old result stays; the step shows the failure
+        status, result = "failed", None
+        err = str(e)[:300]
+    with SessionLocal() as db:
+        row = db.get(LocalAudit, audit_id)
+        if row:
+            if result is not None:
+                row.result = result
+            row.steps = {**(row.steps or {}), section: (result or {}).get(section, {}).get("status", status) if result else "failed"}
+            row.status = "done"
+            row.error = "" if result is not None else f"Running {section} again failed: {err}"
+            row.finished_at = datetime.now(timezone.utc)
+            db.commit()
+
+
+@router.get("/local-audit-providers")
+def providers(user: User = Depends(get_current_user)):
+    """Every data source: cost, whether it is configured (key present), last success and last error. Keys never leave the server."""
+    return {"providers": local_sources.catalogue(),
+            "note": "Keys are set in backend/.env and never sent to the browser. Status is since the server started."}
+
+
+@router.get("/local-audit-areas")
+def suggest_areas(location: str, country: str = "", radius_km: float = 5, user: User = Depends(get_current_user)):
+    """Neighbourhoods, suburbs and towns around a location (OpenStreetMap), for the form's 'Suggest areas' button."""
+    loc = local_sources.locate("", location[:200], country[:80])
+    if loc["status"] != "ok":
+        raise HTTPException(422, loc.get("why") or "Location not found")
+    out = local_sources.suggest_areas(loc["lat"], loc["lng"], max(1.0, min(radius_km, 50.0)), location)
+    return {**out, "place": loc["place"]}
+
+
+@router.post("/local-audits/{audit_id}/retry/{section}", status_code=202)
+def retry_section(audit_id: int, section: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    a = _owned(audit_id, user, db)
+    if section not in local_audit.RETRYABLE:
+        raise HTTPException(422, f"Only these sections can be run again: {', '.join(local_audit.RETRYABLE)}")
+    if a.status != "done" or not a.result:
+        raise HTTPException(409, "Wait for the audit to finish first.")
+    a.status, a.steps = "running", {**(a.steps or {}), section: "running"}
+    db.commit()
+    log_action(db, "local_audit_retry", f"{a.business_name}: {section}", user.id, None)
+    _executor.submit(_retry, a.id, section)
+    return _out(a)
 
 
 @router.post("/local-audits", status_code=201)
