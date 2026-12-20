@@ -8,6 +8,7 @@ import { GraphNode, SiteGraph } from "../viz/SiteGraph";
 import { download } from "../research/Library";
 import { fmtDate, lines, RunWorkflow, Unavailable, useData } from "./common";
 import { PageSpeedCard } from "./AgentTabs";
+import { BulbString } from "../site/Lights";
 import KeywordExplorer from "../insights/KeywordExplorer";
 
 type AuditData = {
@@ -120,6 +121,7 @@ export function AuditTab({ project }: { project: Project }) {
           {lg && lg.nodes.length > 0
             ? <SiteGraph nodes={lg.nodes.map(([path, status, depth]) => ({ path, status, depth }))} edges={lg.edges} height={360} />
             : <p className="text-sm text-slate-500">The graph appears as soon as the first page is crawled.</p>}
+          <BulbString className="mt-3" lit={live?.live && live.live.total > 0 ? live.live.done / live.live.total : undefined} count={30} />
           <p className="mt-2 text-xs text-slate-500">Live from the crawler: every dot is a page actually fetched, every line a link found on it. Crawling stops after 2 minutes or at the page limit, whichever comes first.</p>
         </Card>)}
       {live?.status === "failed" && live.error && <ErrorText error={`The last audit did not finish. ${live.error}${s ? " The results below are from the previous audit." : ""}`} />}
@@ -153,7 +155,7 @@ export function AuditTab({ project }: { project: Project }) {
       {audit.data?.analysis && <SiteAnalysisCard a={audit.data.analysis} />}
       <PageSpeedCard key={`psi-${psiKey}`} projectId={project.id} />
       {audit.data && all.length > 0 && (
-        <Card title={`Issues (${issues.length})`} actions={<>
+        <Card title={`Issues: ${groupIssues(issues).length} kinds on ${new Set(issues.map((i) => i.url)).size} page(s)`} actions={<>
           <select className={inputCls} value={sev} onChange={(e) => setSev(e.target.value)}>
             <option value="all">All severities</option><option value="high">High (critical)</option>
             <option value="medium">Medium (warning)</option><option value="low">Low (notice)</option>
@@ -162,24 +164,7 @@ export function AuditTab({ project }: { project: Project }) {
             const b = await api.blob(`/api/projects/${project.id}/audit/export.csv`);
             const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `audit-${project.id}.csv`; a.click();
           }}>Download CSV</button></>}>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Severity</th><th>Issue</th><th>URL</th><th>Detail</th></tr></thead>
-              <tbody>{issues.map((i) => (
-                <tr key={i.id} className="border-b border-slate-100 align-top">
-                  <td className="py-1.5"><Pill value={i.severity} /></td>
-                  <td className="pr-3" title={audit.data?.checks[i.issue_type]?.description}>
-                    <div className="whitespace-nowrap">{i.issue_type.replace(/_/g, " ")}</div>
-                    <div className="text-[11px] text-slate-400">{cats[i.category]}</div></td>
-                  <td className="max-w-xs truncate pr-3"><a className="text-blue-700" href={i.url} target="_blank" rel="noreferrer">{i.url}</a></td>
-                  <td className="text-slate-600">{i.detail}
-                    {audit.data?.checks[i.issue_type]?.why && (
-                      <details className="mt-0.5 text-xs"><summary className="cursor-pointer text-blue-700">Why it matters · how to fix</summary>
-                        <p className="mt-1"><b>Why:</b> {audit.data.checks[i.issue_type].why}</p>
-                        <p><b>Fix:</b> {audit.data.checks[i.issue_type].fix}</p></details>)}</td>
-                </tr>))}</tbody>
-            </table>
-          </div>
+          <IssueGroups issues={issues} checks={audit.data.checks} cats={cats} />
           <div className="mt-4 border-t pt-4">
             <p className="mb-2 text-sm text-slate-600">Ask the On-Page SEO Agent to propose fixes for title, description and H1 issues. Nothing changes until you approve.</p>
             <RunWorkflow projectId={project.id} workflow="onpage_optimization" label="Propose on-page fixes"
@@ -187,6 +172,60 @@ export function AuditTab({ project }: { project: Project }) {
           </div>
         </Card>
       )}
+    </div>
+  );
+}
+
+type Issue = AuditData["issues"][number];
+const SEV_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 };
+
+/** One entry per kind of issue (sorted by severity, then by how many pages it affects). */
+function groupIssues(issues: Issue[]) {
+  const by = new Map<string, Issue[]>();
+  for (const i of issues) by.set(i.issue_type, [...(by.get(i.issue_type) ?? []), i]);
+  return [...by.entries()].map(([type, rows]) => ({ type, rows, severity: rows[0].severity, category: rows[0].category }))
+    .sort((a, b) => (SEV_RANK[a.severity] ?? 3) - (SEV_RANK[b.severity] ?? 3) || b.rows.length - a.rows.length);
+}
+
+function IssueGroups({ issues, checks, cats }: { issues: Issue[]; checks: AuditData["checks"]; cats: Record<string, string> }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const [more, setMore] = useState(0);
+  const groups = groupIssues(issues);
+  const shown = groups.slice(0, 25 + more);
+  return (
+    <div>
+      <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+        {shown.map((g) => {
+          const c = checks[g.type], isOpen = open === g.type;
+          return (
+            <li key={g.type}>
+              <button onClick={() => setOpen(isOpen ? null : g.type)} aria-expanded={isOpen}
+                className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-slate-50">
+                <Pill value={g.severity} />
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium text-slate-900">{c?.description || g.type.replace(/_/g, " ")}</span>
+                  <span className="ml-2 text-xs text-slate-400">{cats[g.category]}</span>
+                </span>
+                <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">{g.rows.length} page{g.rows.length === 1 ? "" : "s"}</span>
+                <span className={`shrink-0 text-slate-400 transition ${isOpen ? "rotate-90" : ""}`}>›</span>
+              </button>
+              {isOpen && (
+                <div className="border-t border-slate-100 bg-slate-50/60 px-3 py-3 text-sm">
+                  {c?.why && <p className="text-slate-700"><b>Why it matters:</b> {c.why}</p>}
+                  {c?.fix && <p className="mt-1 text-slate-700"><b>How to fix:</b> {c.fix}</p>}
+                  <ul className="mt-2 max-h-72 space-y-1 overflow-y-auto">
+                    {g.rows.map((i) => (
+                      <li key={i.id} className="flex flex-col gap-0.5 rounded-md bg-white px-2 py-1.5 sm:flex-row sm:gap-3">
+                        <a className="truncate text-blue-700 sm:w-80 sm:shrink-0" href={i.url} target="_blank" rel="noreferrer" title={i.url}>{short(i.url)}</a>
+                        <span className="min-w-0 break-words text-slate-600">{i.detail}</span>
+                      </li>))}
+                  </ul>
+                </div>)}
+            </li>);
+        })}
+      </ul>
+      {groups.length > shown.length && (
+        <button onClick={() => setMore((m) => m + 25)} className="mt-2 text-sm text-blue-700">Show {Math.min(25, groups.length - shown.length)} more kinds of issue</button>)}
     </div>
   );
 }

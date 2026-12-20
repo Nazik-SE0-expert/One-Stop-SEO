@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { onDataChange } from "@/lib/sync";
 import { api, type LibraryItem } from "@/lib/api";
 
 export const MODULE_LABEL: Record<string, string> = {
@@ -65,7 +66,8 @@ export function ActionBar({ taskId, kept, onRemoved, onNew, onKept }: {
 }) {
   const [isKept, setKept] = useState(!!kept);
   const [msg, setMsg] = useState("");
-  useEffect(() => setKept(!!kept), [kept, taskId]);
+  const [seen, setSeen] = useState({ kept, taskId });  // follow a new result or a change from outside
+  if (seen.kept !== kept || seen.taskId !== taskId) { setSeen({ kept, taskId }); setKept(!!kept); }
   async function keep() {
     await api.patch(`/api/library/${taskId}`, { kept: true });
     setKept(true); onKept?.(true); setMsg("Kept in the Research Library.");
@@ -95,6 +97,7 @@ export function RecentRuns({ module, refreshKey = 0 }: { module: string; refresh
   const load = useCallback(() => api.get<{ items: LibraryItem[] }>(`/api/library?module=${module}&limit=5`)
     .then((d) => setItems(d.items)).catch(() => setItems([])), [module]);
   useEffect(() => { load(); }, [load, refreshKey]);
+  useEffect(() => onDataChange(load), [load]); // a run started or finished here or in the background
   const busy = items?.some((i) => i.status === "running" || i.status === "queued");
   useEffect(() => {
     if (!busy) return;

@@ -19,9 +19,11 @@ export default function LibraryPage() {
   const [msg, setMsg] = useState("");
 
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    setModule(sp.get("module") || "");
-    if (sp.get("open")) setOpenId(Number(sp.get("open")));
+    const sp = new URLSearchParams(window.location.search);  // browser-only: read after hydration
+    Promise.resolve().then(() => {
+      setModule(sp.get("module") || "");
+      if (sp.get("open")) setOpenId(Number(sp.get("open")));
+    });
   }, []);
   const load = useCallback(() => api.get<{ items: LibraryItem[]; modules: Mod[] }>(
     `/api/library?module=${module}&q=${encodeURIComponent(q)}&limit=300`).then((d) => { setItems(d.items); setMods(d.modules); })
