@@ -28,6 +28,8 @@ export type Task = {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  /** what a running workflow is doing right now, as its agent reports it (null when not running) */
+  live?: { stage: string; done: number; total: number; step?: string; plan?: { key: string; label: string }[] } | null;
 };
 
 export type Approval = {

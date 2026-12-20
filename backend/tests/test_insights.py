@@ -241,3 +241,17 @@ def test_ollama_provider_is_used_locally(monkeypatch):
     assert out["keywords"] == ["carpenter dubai"] and seen["url"].endswith("/api/chat")
     assert seen["body"]["format"] == "json" and "<untrusted_data>" in seen["body"]["messages"][1]["content"]
     assert llm.model_name().startswith("ollama:")
+
+
+def test_research_reports_real_stages_in_order(free_sources):
+    """The live 'working' animation shows only stages the run reports, in the order it does them."""
+    seen = []
+    lk.research("Carpenter", "Carpentry", "Dubai", ["Dubai Marina"], "United Arab Emirates", "English",
+                progress=lambda key, plan: seen.append((key, [p["key"] for p in plan])))
+    keys = [k for k, _ in seen]
+    plan = seen[0][1]
+    assert keys == [k for k in plan if k in keys]  # never out of order
+    assert keys[0] == "business" and keys[-1] == "report"
+    assert "ai" not in plan and "metrics" not in plan  # no AI or provider configured: not promised
+    lk.research("Carpenter", "Carpentry", "Dubai", [], "United Arab Emirates", "English",
+                progress=lambda key, plan: 1 / 0)  # a broken progress display never breaks the research

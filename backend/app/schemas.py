@@ -73,6 +73,7 @@ class TaskOut(ORM):
     title: str = ""
     kept: bool = False
     progress: dict | None = None
+    live: dict | None = None
 
 
 class ApprovalOut(ORM):

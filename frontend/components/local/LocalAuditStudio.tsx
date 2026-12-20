@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { WorkingStage } from "../site/WorkingStage";
 
 /* ------------------------------------------------------------------ types */
 type Status = "ok" | "no_data" | "unavailable" | "too_broad" | "suggested";
@@ -342,41 +343,17 @@ function AuditForm({ onStarted, compact, prefill }: { onStarted: (a: Audit) => v
 }
 
 /* ------------------------------------------------------------------ progress */
-function Progress({ a }: { a: Audit }) {
-  const order = a.step_order || [];
-  const done = order.filter((s) => !["waiting", "running"].includes(a.steps?.[s] || "waiting")).length;
+function Progress({ a, onHide }: { a: Audit; onHide?: () => void }) {
+  const steps = (a.step_order || []).map((s) => ({ key: s, label: a.step_labels?.[s] || s, status: a.steps?.[s] || "waiting" }));
   return (
-    <Glass className="anim-in">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-sky-300/80">Live audit running</p>
-          <h2 className="text-lg font-semibold text-white">{a.business_name}</h2>
-          <p className="text-xs text-slate-400">{a.website} · usually 2–5 minutes · you can start another audit meanwhile</p>
-        </div>
-        <div className="text-right text-sm tabular-nums text-slate-300">{done}/{order.length} steps</div>
-      </div>
-      <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-white/10">
-        <div className="h-full rounded-full bg-gradient-to-r from-sky-400 via-violet-400 to-cyan-300 transition-all duration-700" style={{ width: `${Math.max(4, (100 * done) / Math.max(1, order.length))}%` }} />
-      </div>
-      <ol className="mt-5 grid gap-2 sm:grid-cols-2">
-        {order.map((s) => {
-          const st = a.steps?.[s] || "waiting";
-          return (
-            <li key={s} className={`flex items-center gap-3 rounded-xl border px-3 py-2.5 text-sm transition ${st === "running" ? "border-sky-400/40 bg-sky-400/10 text-white" : "border-white/5 text-slate-400"}`}>
-              <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] ${st === "ok" ? "bg-emerald-400/20 text-emerald-300"
-                : st === "running" ? "la-spin border-2 border-sky-300/30 border-t-sky-300" : st === "waiting" ? "bg-white/5" : "bg-slate-500/30 text-slate-200"}`}>
-                {st === "ok" ? "✓" : st === "waiting" || st === "running" ? "" : "–"}</span>
-              <span className="flex-1">{a.step_labels?.[s] || s}</span>
-              {st !== "ok" && st !== "waiting" && st !== "running" && <span className="text-[10px] uppercase tracking-wide text-slate-400">{st.replace("_", " ")}</span>}
-            </li>
-          );
-        })}
-      </ol>
-    </Glass>
+    <WorkingStage title="Local SEO audit in progress" subject={`${a.business_name}${a.website ? ` · ${a.website}` : ""}`} steps={steps}
+      now={steps.filter((x) => x.status === "running").map((x) => x.label).join(" · ") || undefined}
+      startedAt={a.created_at} onHide={onHide} hideLabel="Show the form and history"
+      footnote="Usually 2–5 minutes. Each step lights up when it really finishes; you can start another audit meanwhile." />
   );
 }
 
-/* ------------------------------------------------------------------ result tabs */
+/* ------------------------------------------------------------------ results */
 function FindingList({ items, tone }: { items: Finding[]; tone: string }) {
   if (!items.length) return <p className="text-sm text-slate-500">None found in the sections that could be checked.</p>;
   return (
@@ -836,6 +813,7 @@ export default function LocalAuditStudio() {
   const [err, setErr] = useState("");
   const [prefill, setPrefill] = useState<{ form: Form; n: number } | null>(null);
   const top = useRef<HTMLDivElement>(null);
+  const [peek, setPeek] = useState<number | null>(null); // audit for which the user asked to see the rest of the page
 
   const loadHistory = useCallback(() => api.get<Audit[]>("/api/local-audits").then(setHistory).catch(() => {}), []);
   useEffect(() => { loadHistory(); }, [loadHistory]);
@@ -872,6 +850,7 @@ export default function LocalAuditStudio() {
 
   const running = current && ["queued", "running"].includes(current.status);
   const retrying = running && current?.result && Object.keys(current.result).length > 0;
+  const focus = Boolean(current && running && !retrying && peek !== current.id); // only the running audit is shown
   return (
     <div ref={top} className="la-root relative -m-2 overflow-hidden rounded-3xl bg-[#070b1a] p-4 text-slate-200 sm:p-6 md:-m-4 lg:p-8">
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
@@ -896,9 +875,11 @@ export default function LocalAuditStudio() {
           </div>
         </header>
 
+        {focus && current && <div className="anim-in"><Progress a={current} onHide={() => setPeek(current.id)} /></div>}
+
         {err && <p className="mb-4 rounded-xl border border-rose-400/30 bg-rose-500/10 p-3 text-sm text-rose-200">{err}</p>}
 
-        <div className="grid gap-6 xl:grid-cols-[1fr_300px]">
+        <div className={`grid gap-6 xl:grid-cols-[1fr_300px] ${focus ? "hidden" : ""}`}>
           <div className="min-w-0 space-y-6">
             {current && running && !retrying && <Progress a={current} />}
             {current && retrying && <Glass><p className="flex items-center gap-2 text-sm text-sky-100"><span className="la-spin inline-block h-4 w-4 rounded-full border-2 border-sky-300/30 border-t-sky-300" />

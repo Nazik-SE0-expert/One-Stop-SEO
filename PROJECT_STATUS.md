@@ -250,3 +250,13 @@ Same UI; internal working upgraded (Sheetgo-style connections).
 | Data flows between modules | `services/flows.py`: Local SEO audit -> keyword list of the client site with that website (High-priority, max 20, no duplicates) and -> matching lead's analysis; lead won -> new client site (no duplicates); WhatsApp opt-in -> Contact with consent; opt-out / do-not-contact -> contact unsubscribed. Every run logged (`flow_*`); listed with run counts in Settings -> "Connected data flows" (`GET /api/projects/{id}/connections`) | 3 new backend tests (190 pass) |
 
 Views that fetch with their own code (not `useData`) still refresh on their own schedule or on reload.
+
+## Animated connections and "system working" stage (2026-12-20)
+
+| What | Where | Checked |
+|---|---|---|
+| Sheetgo-style connections diagram | `components/site/FlowDiagram.tsx` on the Dashboard ("How your sections connect") and in Settings -> Connected data flows: coloured section cards, travelling data dots, lines glow when the flow really ran in the last 24 h, green light on cards that received data, a string of lights underneath | Browser |
+| "System working" stage while research runs | `components/site/WorkingStage.tsx` + `WorkflowStage.tsx`: every workflow started from a run button covers the page with the run's name, its steps in order, the step being worked on, an elapsed clock and a string of lights; "Keep working in the background" shrinks it to a live badge | Browser: Keyword research run |
+| Real steps, never a timer | Keyword research and Local keyword research report each stage as it starts (`progress` callback -> `ctx.progress` -> `live` on `GET /api/projects/{id}/tasks`); the plan lists only stages that run will do. Multi-agent workflows show their real agent steps | New backend test (191 pass) |
+| Local SEO audit | `LocalAuditStudio.tsx`: while an audit runs only the stage is shown (the audit's own 9 server-side steps); "Show the form and history" brings the page back | Browser |
+

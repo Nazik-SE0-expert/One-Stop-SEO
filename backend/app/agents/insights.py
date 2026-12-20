@@ -3,6 +3,14 @@ from ..services import competitor_gap, keyword_explorer, local_keywords, rank_gr
 from .base import Agent, AgentContext, AgentSkipped
 
 
+def _live(ctx: AgentContext):
+    """Stage callback for the services: the live progress the UI shows while the run works."""
+    def report(key: str, plan: list[dict]) -> None:
+        idx = next((n for n, p in enumerate(plan) if p["key"] == key), 0)
+        ctx.progress(plan[idx]["label"], idx, len(plan), step=key, plan=plan)
+    return report
+
+
 def _list(v) -> list[str]:
     if isinstance(v, str):
         v = v.replace("\n", ",").split(",")
@@ -22,7 +30,7 @@ class KeywordExplorerAgent(Agent):
         out = keyword_explorer.explore(seed, i.get("country") or p.target_country or "United States",
                                        i.get("language") or "English", _list(i.get("locations")),
                                        i.get("domain") if "domain" in i else p.website_url,
-                                       limit=int(i.get("limit") or 300))
+                                       limit=int(i.get("limit") or 300), progress=_live(ctx))
         label = "provider" if out["mode"] == "provider" else ("ai" if out["mode"] == "ai_ideas" else "heuristic")
         r = ctx.save_result("keyword_explorer", label, out, source=out.get("provider") or "no provider")
         return {"result_id": r.id, "mode": out["mode"], **{k: out["summary"].get(k) for k in ("keywords", "clusters", "with_metrics")}}
@@ -88,7 +96,7 @@ class LocalKeywordAgent(Agent):
             i.get("country") or p.target_country or "United States", i.get("language") or "English",
             website=i.get("website") if "website" in i else (p.website_url or ""), competitors=_list(i.get("competitors")),
             services=_list(i.get("services")) or list(p.services or []), mode=i.get("mode") or "full",
-            business_name=p.business_name or "")
+            business_name=p.business_name or "", progress=_live(ctx))
         label = "provider" if out["summary"]["with_volume"] else "heuristic"
         r = ctx.save_result("local_keyword_research", label, out, source="Google Autocomplete + rules"
                             + (" + DataForSEO" if out["summary"]["with_volume"] else ""))

@@ -11,6 +11,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from ..agents import content_pipeline, orchestrator
+from ..agents.base import LIVE_PROGRESS
 from ..config import settings
 from ..db import get_db
 from ..models import (AgentResult, Approval, AuditIssue, AuditLog, BacklinkProspect, ChatMessage, Competitor, Contact,
@@ -220,7 +221,10 @@ def set_schedule(project_id: int, body: ScheduleIn, user: User = Depends(get_cur
 @router.get("/projects/{project_id}/tasks", response_model=list[TaskOut])
 def list_tasks(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     get_owned_project(project_id, user, db)
-    return db.scalars(select(Task).where(Task.project_id == project_id).order_by(Task.id.desc()).limit(300)).all()
+    tasks = db.scalars(select(Task).where(Task.project_id == project_id).order_by(Task.id.desc()).limit(300)).all()
+    for t in tasks:  # what a running workflow is doing right now (reported by the agent; never estimated)
+        t.live = LIVE_PROGRESS.get(t.id) if t.status in ("queued", "running") else None
+    return tasks
 
 
 @router.get("/projects/{project_id}/content-jobs")

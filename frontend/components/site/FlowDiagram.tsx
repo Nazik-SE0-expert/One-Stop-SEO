@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { getActiveProject } from "@/lib/api";
 import { useData } from "../tabs/common";
+import { BulbString } from "./Lights";
 
 /**
  * Animated map of how the sections are connected (Sheetgo-style "connect sheets" diagram):
@@ -12,24 +13,24 @@ import { useData } from "../tabs/common";
  * ran; click a card to open that section. Data: GET /api/projects/{id}/connections (the same flows the backend runs).
  */
 type Flow = { id: string; from: string; to: string; when: string; what: string; runs: number; last_run: string | null; last_detail: string };
-type NodeDef = { id: string; label: string; sub: string; href: string; icon: string; x: number; y: number };
+type NodeDef = { id: string; label: string; sub: string; href: string; icon: string; x: number; y: number; c: [string, string] };
 type EdgeDef = { id: string; from: string; to: string; flow?: string; label: string };
 
 const W = 1000, H = 330, CW = 226, CH = 66;
 const NODES: NodeDef[] = [
-  { id: "local", label: "Local SEO Research", sub: "Audits any business", href: "/local-seo", x: 20, y: 22,
+  { id: "local", label: "Local SEO Research", sub: "Audits any business", href: "/local-seo", x: 20, y: 22, c: ["#0ea5e9", "#2563eb"],
     icon: "M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21zM12 7.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" },
-  { id: "hunter", label: "Client Hunter", sub: "Finds businesses", href: "/client-hunter", x: 20, y: 132,
+  { id: "hunter", label: "Client Hunter", sub: "Finds businesses", href: "/client-hunter", x: 20, y: 132, c: ["#f59e0b", "#ea580c"],
     icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4M11 8v6M8 11h6" },
-  { id: "wa", label: "WhatsApp replies", sub: "Opt-ins & STOP", href: "/client-hunter", x: 20, y: 242,
+  { id: "wa", label: "WhatsApp replies", sub: "Opt-ins & STOP", href: "/client-hunter", x: 20, y: 242, c: ["#10b981", "#059669"],
     icon: "M21 12a8.5 8.5 0 0 1-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1 1 21 12z" },
-  { id: "leads", label: "Leads & CRM", sub: "Scores, stages, notes", href: "/leads", x: 387, y: 132,
+  { id: "leads", label: "Leads & CRM", sub: "Scores, stages, notes", href: "/leads", x: 387, y: 132, c: ["#8b5cf6", "#d946ef"],
     icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6" },
-  { id: "keywords", label: "Keyword list", sub: "Keyword Research", href: "/keywords", x: 754, y: 22,
+  { id: "keywords", label: "Keyword list", sub: "Keyword Research", href: "/keywords", x: 754, y: 22, c: ["#06b6d4", "#0d9488"],
     icon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4" },
-  { id: "sites", label: "Client sites", sub: "Every module works on it", href: "/projects", x: 754, y: 132,
+  { id: "sites", label: "Client sites", sub: "Every module works on it", href: "/projects", x: 754, y: 132, c: ["#6366f1", "#3b82f6"],
     icon: "M4 4h7v9H4zM13 4h7v5h-7zM13 11h7v9h-7zM4 15h7v5H4z" },
-  { id: "contacts", label: "Contacts", sub: "Consent & unsubscribes", href: "/projects", x: 754, y: 242,
+  { id: "contacts", label: "Contacts", sub: "Consent & unsubscribes", href: "/projects", x: 754, y: 242, c: ["#f43f5e", "#ec4899"],
     icon: "M4 5h16v14H4zM4 7l8 6 8-6" },
 ];
 const EDGES: EdgeDef[] = [
@@ -84,17 +85,24 @@ function Diagram({ pid, still, now, compact }: { pid: number; still: boolean; no
   const [hover, setHover] = useState<string | null>(null);
   const recent = (f?: Flow) => !!(f?.last_run && now && now - new Date(f.last_run).getTime() < 86400000);
   const totalRuns = (res.data ?? []).reduce((s, f) => s + f.runs, 0);
+  const liveNodes = new Set(EDGES.filter((e) => e.flow && recent(flows[e.flow])).flatMap((e) => [e.from, e.to]));
   const active = EDGES.find((e) => e.id === hover);
   const af = active?.flow ? flows[active.flow] : undefined;
 
   return (
     <div>
-      <div className="overflow-x-auto rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 to-sky-50/60">
+      <div className="overflow-hidden rounded-xl border border-slate-200 bg-gradient-to-br from-slate-50 via-white to-violet-50/60">
+        <div className="overflow-x-auto">
         <svg viewBox={`0 0 ${W} ${H}`} className="block w-full min-w-[720px]" style={{ maxHeight: compact ? 260 : 340 }} role="img"
           aria-label="How data flows between the sections">
           <defs>
-            <linearGradient id="fd-line" x1="0" x2="1"><stop offset="0" stopColor="#7c3aed" /><stop offset="1" stopColor="#0ea5e9" /></linearGradient>
-            <linearGradient id="fd-icon" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7c3aed" /><stop offset="1" stopColor="#0ea5e9" /></linearGradient>
+            {NODES.map((n) => (
+              <linearGradient key={n.id} id={`fd-icon-${n.id}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={n.c[0]} /><stop offset="1" stopColor={n.c[1]} /></linearGradient>))}
+            {EDGES.map((e) => {
+              const a = byId[e.from], b = byId[e.to];
+              return <linearGradient key={e.id} id={`fd-g-${e.id}`} gradientUnits="userSpaceOnUse" x1={a.x + CW} x2={b.x} y1={0} y2={0}>
+                <stop offset="0" stopColor={a.c[0]} /><stop offset="1" stopColor={b.c[0]} /></linearGradient>;
+            })}
             <filter id="fd-glow" filterUnits="userSpaceOnUse" x="0" y="0" width={W} height={H}><feGaussianBlur stdDeviation="3" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
             <filter id="fd-shadow" x="-10%" y="-20%" width="120%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#0f172a" floodOpacity="0.08" /></filter>
             <pattern id="fd-grid" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#cbd5e1" opacity="0.5" /></pattern>
@@ -102,9 +110,13 @@ function Diagram({ pid, still, now, compact }: { pid: number; still: boolean; no
               .fd-node{transform-box:fill-box;transform-origin:center;animation:fd-pop .55s cubic-bezier(.42,0,.58,1) both}
               .fd-node:hover .fd-card{stroke:#7c3aed}
               @keyframes fd-pop{0%{opacity:0;transform:scale(.85)}70%{transform:scale(1.03)}100%{opacity:1;transform:scale(1)}}
+              .fd-breathe{transform-box:fill-box;transform-origin:center;animation:fd-breathe 3.2s ease-in-out infinite}
+              @keyframes fd-breathe{0%,100%{opacity:.25;transform:scale(1)}50%{opacity:.6;transform:scale(1.18)}}
+              .fd-led{animation:fd-led 1.6s ease-in-out infinite}
+              @keyframes fd-led{0%,100%{opacity:1}50%{opacity:.35}}
               .fd-pulse{transform-box:fill-box;transform-origin:center;animation:fd-ring 2.4s ease-out infinite}
               @keyframes fd-ring{0%{opacity:.7;transform:scale(1)}100%{opacity:0;transform:scale(2.6)}}
-              @media (prefers-reduced-motion: reduce){.fd-node,.fd-pulse{animation:none}}
+              @media (prefers-reduced-motion: reduce){.fd-node,.fd-pulse,.fd-breathe,.fd-led{animation:none}}
             `}</style>
           </defs>
           <rect width={W} height={H} fill="url(#fd-grid)" />
@@ -118,14 +130,14 @@ function Diagram({ pid, still, now, compact }: { pid: number; still: boolean; no
             return (
               <g key={e.id} onMouseEnter={() => setHover(e.id)} onMouseLeave={() => setHover(null)} style={{ cursor: "help" }}>
                 <path d={d} fill="none" stroke="transparent" strokeWidth={16} />
-                <path id={`fd-${e.id}`} d={d} fill="none" stroke={hot || on ? "url(#fd-line)" : "#cbd5e1"} strokeWidth={on ? 3.5 : hot ? 2.5 : 2}
-                  strokeDasharray={f && !f.runs && !on ? "6 6" : undefined} filter={recent(f) ? "url(#fd-glow)" : undefined} />
-                {!still && [0, 1, 2].map((k) => (
-                  <circle key={k} r={hot ? 4.5 : 3.5} fill={k % 2 ? "#0ea5e9" : "#7c3aed"} opacity={hot ? 0.95 : 0.55}>
-                    <animateMotion dur={`${dur}s`} begin={`${(k * dur) / 3 + i * 0.37}s`} repeatCount="indefinite" calcMode="spline"
+                <path id={`fd-${e.id}`} d={d} fill="none" stroke={`url(#fd-g-${e.id})`} strokeWidth={on ? 3.5 : hot ? 3 : 2}
+                  opacity={hot || on ? 1 : 0.45} strokeDasharray={f && !f.runs && !on ? "6 6" : undefined} filter={hot ? "url(#fd-glow)" : undefined} />
+                {!still && [0, 1, 2].flatMap((k) => [0, 0.09, 0.18].map((lag, t) => (
+                  <circle key={`${k}-${t}`} r={(hot ? 5 : 4) - t * 1.3} fill={byId[k % 2 ? e.to : e.from].c[0]} opacity={(hot ? 1 : 0.7) - t * 0.28}>
+                    <animateMotion dur={`${dur}s`} begin={`${(k * dur) / 3 + i * 0.37 + lag}s`} repeatCount="indefinite" calcMode="spline"
                       keyTimes="0;1" keySplines="0.42 0 0.58 1"><mpath href={`#fd-${e.id}`} /></animateMotion>
                   </circle>
-                ))}
+                )))}
               </g>
             );
           })}
@@ -133,7 +145,10 @@ function Diagram({ pid, still, now, compact }: { pid: number; still: boolean; no
             <g key={n.id} className="fd-node" style={{ animationDelay: `${i * 70}ms`, cursor: "pointer" }} onClick={() => router.push(n.href)}
               role="link" aria-label={`Open ${n.label}`}>
               <rect className="fd-card" x={n.x} y={n.y} width={CW} height={CH} rx={14} fill="#fff" stroke="#e2e8f0" strokeWidth={1.5} filter="url(#fd-shadow)" />
-              <rect x={n.x + 12} y={n.y + 13} width={40} height={40} rx={10} fill="url(#fd-icon)" />
+              <rect x={n.x + 14} y={n.y + CH - 3} width={CW - 28} height={3} rx={1.5} fill={`url(#fd-icon-${n.id})`} opacity={0.85} />
+              {!still && <rect className="fd-breathe" x={n.x + 8} y={n.y + 9} width={48} height={48} rx={13} fill={n.c[0]} style={{ animationDelay: `${i * 0.45}s` }} />}
+              <rect x={n.x + 12} y={n.y + 13} width={40} height={40} rx={10} fill={`url(#fd-icon-${n.id})`} />
+              {liveNodes.has(n.id) && <circle className="fd-led" cx={n.x + CW - 14} cy={n.y + 14} r={4} fill="#22c55e"><title>Data moved here in the last 24 hours</title></circle>}
               <g transform={`translate(${n.x + 20},${n.y + 21})`}>
                 <path d={n.icon} fill="none" stroke="#fff" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" />
               </g>
@@ -149,13 +164,15 @@ function Diagram({ pid, still, now, compact }: { pid: number; still: boolean; no
             const f = e.flow ? flows[e.flow] : undefined;
             return [[m[1], m[2]], [m[3], m[4]]].map(([x, y], k) => (
               <g key={`${e.id}-${k}`}>
-                {recent(f) && k === 1 && !still && <circle className="fd-pulse" cx={x} cy={y} r={5} fill="#7c3aed" />}
-                <circle cx={x} cy={y} r={5} fill="#fff" stroke={recent(f) ? "#7c3aed" : "#3b82f6"} strokeWidth={2.5} />
+                {recent(f) && k === 1 && !still && <circle className="fd-pulse" cx={x} cy={y} r={5} fill={byId[e.to].c[0]} />}
+                <circle cx={x} cy={y} r={5} fill="#fff" stroke={byId[k ? e.to : e.from].c[0]} strokeWidth={2.5} />
               </g>
             ));
           })}
 
         </svg>
+        </div>
+        {!still && <BulbString count={compact ? 26 : 32} className="opacity-90" />}
       </div>
       <p className="mt-2 min-h-[1.25rem] text-xs text-slate-600" aria-live="polite">
         {active ? <><b>{byId[active.from].label} → {byId[active.to].label}:</b> {active.label}.{" "}

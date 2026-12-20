@@ -252,9 +252,33 @@ def _free_metrics(rows: list[dict], seed: str, country: str, info: dict, n_kd: i
             r["trend"], r["trend_label"] = series, "Google Trends (relative 0-100)"
 
 
+def _stages(plan: list[tuple[str, str]], progress):
+    """Reports a stage of the plan to the live progress callback (no callback: does nothing)."""
+    steps = [{"key": k, "label": l} for k, l in plan]
+
+    def stage(key: str) -> None:
+        if progress:
+            try:
+                progress(key, steps)
+            except Exception:  # noqa: BLE001 - progress display must never break the research
+                pass
+    return stage
+
+
 def explore(seed: str, country: str, language: str, locations: list[str], domain: str = "",
-            limit: int = 300) -> dict:
+            limit: int = 300, progress=None) -> dict:
+    """progress(key, plan) is called as each real stage starts; plan lists only the stages this run will do."""
     seed = " ".join(seed.lower().split())
+    plan = [("ideas", "Collecting keyword ideas" + (" from the SEO data provider" if settings.seo_provider_enabled
+                                                   else " from Google suggestions" + (" and AI" if settings.llm_enabled else ""))),
+            ("merge", "Merging duplicates and reading search intent")]
+    if domain and settings.seo_provider_enabled:
+        plan.append(("rankings", f"Checking where {clean_domain(domain) or domain} ranks"))
+    if not settings.seo_provider_enabled:
+        plan.append(("estimates", "Estimating difficulty and trends from free sources"))
+    plan.append(("clusters", "Grouping keywords into clusters and a topical map"))
+    stage = _stages(plan, progress)
+    stage("ideas")
     errors, counts, mode = [], {}, "provider"
     free_info: dict = {}
     rows: list[dict] = []
@@ -280,6 +304,7 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
                   "intent_label": None, "trend": []} for r in free["rows"][:limit]]
 
     # merge duplicates, keeping provider metrics over empty ones
+    stage("merge")
     merged: dict[str, dict] = {}
     for r in rows:
         k = r["keyword"]
@@ -298,6 +323,7 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
 
     positions = {}
     if domain and settings.seo_provider_enabled:
+        stage("rankings")
         try:
             positions = ranked_positions(domain, country, language)
         except (httpx.HTTPError, RuntimeError) as e:
@@ -320,8 +346,11 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         r.pop("source", None)
 
     rows_list = list(merged.values())
+    if not settings.seo_provider_enabled:
+        stage("estimates")
     if mode != "provider" and rows_list:
         _free_metrics(rows_list, seed, country, free_info)
+    stage("clusters")
     clusters = cluster(rows_list, seed)
     by_kw = {r["keyword"]: r for r in rows_list}
     tmap = topical_map(clusters, by_kw, seed)

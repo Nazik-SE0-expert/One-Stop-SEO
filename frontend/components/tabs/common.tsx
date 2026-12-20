@@ -5,6 +5,7 @@ import { api, Task } from "@/lib/api";
 import { onDataChange } from "@/lib/sync";
 import { useWorkflow } from "@/lib/useWorkflow";
 import { Button, ErrorText, Pill } from "../ui";
+import { WorkflowStage } from "../site/WorkflowStage";
 
 /** Loads a JSON endpoint and exposes a reload function. */
 export function useData<T>(path: string) {
@@ -39,6 +40,7 @@ export function RunWorkflow({
             {wf.busy ? "Running..." : label}
           </Button>)}
         {wf.running && <span className="text-sm text-slate-600"><Pill value={wf.running.status} /> agents are working; this can take a minute.</span>}
+        {wf.running && <WorkflowStage task={wf.running} steps={wf.steps} fallbackTitle={label} />}
         {wf.last && !wf.running && (
           <span className="text-sm text-slate-600">
             Last run: <Pill value={wf.last.status} />

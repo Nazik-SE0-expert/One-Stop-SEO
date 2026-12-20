@@ -8,6 +8,7 @@ const DONE = ["completed", "failed", "awaiting_approval"];
 /** Starts orchestrator workflows and polls until they finish. */
 export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
   const [running, setRunning] = useState<Task | null>(null);
+  const [steps, setSteps] = useState<Task[]>([]);  // the running workflow's agent steps
   const [last, setLast] = useState<Task | null>(null);
   const [error, setError] = useState("");
   const [notes, setNotes] = useState<StepNotes>({ failed: [], skipped: [] });
@@ -25,12 +26,14 @@ export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
     try {
       const task = await api.post<Task>(`/api/projects/${projectId}/workflows`, { workflow, inputs });
       setRunning(task);
+      setSteps([]);
       if (timer.current) clearInterval(timer.current);
       timer.current = setInterval(async () => {
         const tasks = await api.get<Task[]>(`/api/projects/${projectId}/tasks`);
         const t = tasks.find((x) => x.id === task.id);
         if (!t) return;
         setRunning(t);
+        setSteps(tasks.filter((x) => x.parent_id === task.id).sort((a, b) => a.id - b.id));
         if (DONE.includes(t.status)) {
           if (timer.current) clearInterval(timer.current);
           setRunning(null);
@@ -44,7 +47,7 @@ export function useWorkflow(projectId: number, onFinished?: (t: Task) => void) {
     }
   }, [projectId]);
 
-  return { start, running, last, error, notes, busy: running !== null };
+  return { start, running, steps, last, error, notes, busy: running !== null };
 }
 
 export type StepNotes = { failed: string[]; skipped: string[] };

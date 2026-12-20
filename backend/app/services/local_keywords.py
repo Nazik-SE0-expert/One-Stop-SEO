@@ -17,7 +17,7 @@ import httpx
 
 from ..config import settings
 from . import llm, seo_provider
-from .keyword_explorer import STOP, _labs, _row_from_labs, clean_domain, cluster, heuristic_intent
+from .keyword_explorer import STOP, _labs, _stages, _row_from_labs, clean_domain, cluster, heuristic_intent
 from .research_sources import crawl_top_pages, entities as nl_entities, language_code
 
 MODES = ("full", "local", "competitor", "nlp")
@@ -263,7 +263,8 @@ def gbp_post_templates(top: list[dict], city: str, business_name: str) -> list[d
 # ---------------------------------------------------------------- pipeline
 def research(seed: str, category: str, city: str, areas: list[str], country: str, language: str, website: str = "",
              competitors: list[str] | None = None, services: list[str] | None = None, mode: str = "full",
-             business_name: str = "") -> dict:
+             business_name: str = "", progress=None) -> dict:
+    """progress(key, plan) is called as each real stage starts; plan lists only the stages this run will do."""
     mode = mode if mode in MODES else "full"
     seed = " ".join(seed.lower().split())
     city = city.strip()
@@ -273,8 +274,22 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
     errors: list[str] = []
     steps: dict[str, str] = {}
     sources: dict[str, dict] = {}
+    plan = [("business", "Reading the business" + (" website" if website.strip() else " details")),
+            ("discovery", "Finding what people search on Google")]
+    if mode in ("full", "local"):
+        plan.append(("local", f"Building local keywords for {city.strip() or 'your area'}"))
+    if settings.llm_enabled:
+        plan.append(("ai", "Asking AI for search and conversational keywords"))
+    if competitors and mode in ("full", "competitor", "nlp"):
+        plan.append(("competitors", f"Comparing {min(len(competitors), 5)} competitor site(s)"))
+    if settings.seo_provider_enabled:
+        plan.append(("metrics", "Getting search volume and difficulty"))
+    plan += [("score", "Scoring every keyword"), ("nlp", "Extracting topics, entities and questions"),
+             ("report", "Writing the report and Business Profile post ideas")]
+    stage = _stages(plan, progress)
 
     # 1 business
+    stage("business")
     business = analyse_business(category, seed, services, website)
     errors += business.pop("errors")
     steps["business_analysis"] = f"{len(business['pages'])} page(s) crawled" if website else "no website given"
@@ -296,6 +311,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
 
     add(seed, "seed")
     # 2 discovery (free)
+    stage("discovery")
     found, ac_err, made = discover(cores, city, country, language, questions=mode in ("full", "nlp", "local"),
                                    max_queries=30 if mode == "full" else 18)
     for k, rank in found.items():
@@ -304,6 +320,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
     steps["google_autocomplete"] = f"{made} queries, {len(found)} suggestions"
     # 3 local expansion
     if mode in ("full", "local"):
+        stage("local")
         for k in local_patterns(cores, city, areas):
             add(k, "local pattern")
         steps["local_expansion"] = f"city {city or '-'}, {len(areas)} area(s)"
@@ -312,6 +329,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
     # AI layer (optional)
     ai = None
     if settings.llm_enabled:
+        stage("ai")
         try:
             ai = ai_layer(business, seed, city, areas, country)
             for k in ai.get("traditional", []):
@@ -329,6 +347,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
     comp = {"competitors": [], "topic_gaps": [], "keywords_they_cover": []}
     comp_pages = []
     if competitors and mode in ("full", "competitor", "nlp"):
+        stage("competitors")
         my_text = " ".join(p["text"] for p in business["pages"])
         comp = competitor_gaps(competitors, my_text, list(rows))
         comp_pages = comp.pop("pages")
@@ -338,6 +357,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
 
     # provider metrics (optional)
     if settings.seo_provider_enabled:
+        stage("metrics")
         try:
             items = _labs("/dataforseo_labs/google/keyword_overview/live", {
                 "keywords": list(rows)[:700], "location_code": seo_provider._location(country),
@@ -356,6 +376,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
         steps["metrics"] = "no provider: volume/difficulty unavailable (score uses the other components)"
 
     # intent, flags, score
+    stage("score")
     places = [p.lower() for p in [city, *areas] if p]
     for r in rows.values():
         k = r["keyword"]
@@ -372,6 +393,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
     clusters = cluster(row_list, seed) if mode in ("full", "nlp", "local") else []
 
     # 5 NLP
+    stage("nlp")
     texts = [p["text"] for p in business["pages"]] + [p.get("text") or "" for p in comp_pages if not p.get("error")]
     ent = {"items": [], "source": "none"}
     nl_pages = [{"url": "site", "text": t} for t in texts if t]
@@ -391,6 +413,7 @@ def research(seed: str, category: str, city: str, areas: list[str], country: str
     questions = [r["keyword"] for r in row_list if r["question"]][:40]
 
     # 6 report
+    stage("report")
     money = [r for r in row_list if r["intent"] in ("transactional", "commercial") and r["score"] is not None]
     primary = (next((r for r in money if r["local"]), None) or (money[0] if money else (row_list[0] if row_list else None)))
     secondary = [r["keyword"] for r in money if primary and r["keyword"] != primary["keyword"]][:8]
