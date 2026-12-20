@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AgentResult, Project, api } from "@/lib/api";
 import { Button, Card, DataLabel, Empty, ErrorText, Field, inputCls, Pill } from "../ui";
 import { GraphNode, SiteGraph } from "../viz/SiteGraph";
 import { download } from "../research/Library";
 import { fmtDate, lines, RunWorkflow, Unavailable, useData } from "./common";
 import { PageSpeedCard } from "./AgentTabs";
-import { BulbString } from "../site/Lights";
+import { WorkingStage } from "../site/WorkingStage";
 import KeywordExplorer from "../insights/KeywordExplorer";
 
 type AuditData = {
@@ -35,15 +35,18 @@ type AuditSummary = {
   sitemap_urls?: number; external_links_checked?: number; images_checked?: number; crawl_complete?: boolean;
   start_url?: string; skipped_by_pattern?: number; stop_reason?: string; crawl_seconds?: number; not_checked_rate_limited?: { pages: number; links: number }; patterns?: { include: string[]; exclude: string[]; sitemap_url: string };
 };
-type Live = { task_id: number | null; status: string | null; error?: string;
-  live: { stage: string; done: number; total: number; queued?: number; graph?: { nodes: [string, number | null, number | null][]; edges: [number, number][] } } | null };
+type Live = { task_id: number | null; status: string | null; error?: string; started_at?: string | null;
+  live: { stage: string; done: number; total: number; queued?: number; graph?: { nodes: [string, number | null, number | null][]; edges: [number, number][] };
+    step?: string; plan?: { key: string; label: string }[] } | null };
 type Graph = { nodes: (GraphNode & { id: number })[]; edges: [number, number][]; orphans: number; note: string };
 type Win = { issue_type: string; title: string; severity: string; category: string; pages: number; urls: string[]; effort: string; why: string; fix: string };
 
 export function AuditTab({ project }: { project: Project }) {
   const audit = useData<AuditData>(`/api/projects/${project.id}/audit`);
   const summary = useData<AgentResult<AuditSummary>[]>(`/api/projects/${project.id}/results?result_type=audit_summary`);
-  const [form, setForm] = useState({ url: project.website_url || "", max: "50", psi: false, include: "", exclude: "", sitemap: "" });
+  const [form, setForm] = useState({ url: project.website_url || "", scope: "full" as "full" | "quick", max: "", psi: true, include: "", exclude: "", sitemap: "" });
+  const [finished, setFinished] = useState(false);  // an audit finished while this page was open: show the report card
+  const reportRef = useRef<HTMLDivElement>(null);
   const [sev, setSev] = useState("all");
   const [cat, setCat] = useState("all");
   const [psiKey, setPsiKey] = useState(0);
@@ -67,7 +70,10 @@ export function AuditTab({ project }: { project: Project }) {
         if (stop) return;
         setLive(l);
         const r = l.status === "queued" || l.status === "running";
-        if (wasRunning && !r) reload();
+        if (wasRunning && !r) {
+          reload();
+          if (l.status === "completed") { setFinished(true); setTimeout(() => reportRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 600); }
+        }
         wasRunning = r;
         if (r) timer = setTimeout(tick, 1500);
       } catch { /* the next start retries */ }
@@ -78,10 +84,11 @@ export function AuditTab({ project }: { project: Project }) {
   }, [project.id, starting]);
 
   async function start() {
-    setStartErr(""); setStarting(true);
+    setStartErr(""); setStarting(true); setFinished(false);
     try {
       await api.post(`/api/projects/${project.id}/workflows`, { workflow: "site_audit", inputs: {
-        website_url: form.url.trim(), url: form.url.trim(), max_pages: Number(form.max) || 50, pagespeed: form.psi,
+        website_url: form.url.trim(), url: form.url.trim(), full_site: form.scope === "full",
+        max_pages: Number(form.max) || (form.scope === "quick" ? 50 : 0), pagespeed: form.psi,
         include: lines(form.include), exclude: lines(form.exclude), sitemap_url: form.sitemap.trim() } });
     } catch (e) { setStartErr(e instanceof Error ? e.message : "Could not start"); }
     setStarting(false);
@@ -91,27 +98,44 @@ export function AuditTab({ project }: { project: Project }) {
   return (
     <div className="space-y-4">
       <Card title={`Audit a website${audit.data ? ` · ${Object.keys(audit.data.checks).length} checks` : ""}`}>
-        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_120px_auto] md:items-end">
+        <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
           <Field label="Website"><input className={inputCls} value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://example.com" /></Field>
-          <Field label="Max pages"><input className={inputCls} type="number" min={1} max={500} value={form.max} onChange={(e) => setForm({ ...form, max: e.target.value })} /></Field>
           <button onClick={start} disabled={starting || running || !/^(https?:\/\/)?[^\s/]+\.[^\s]+/.test(form.url.trim())}
-            className="h-10 rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-black disabled:opacity-50">
-            {running ? "Crawling…" : starting ? "Starting…" : "Start audit"}</button>
+            className="h-10 rounded-lg bg-gradient-to-r from-violet-600 to-sky-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50">
+            {running ? "Checking the website…" : starting ? "Starting…" : form.scope === "full" ? "Check the whole website" : "Start quick check"}</button>
+        </div>
+        <div className="mt-3 inline-flex rounded-lg border border-slate-200 bg-slate-50 p-1 text-sm" role="radiogroup" aria-label="How much to check">
+          {([["full", "Whole website · every page it can reach (up to 1,000)"], ["quick", "Quick check · first 50 pages"]] as const).map(([k, l]) => (
+            <button key={k} role="radio" aria-checked={form.scope === k} onClick={() => setForm({ ...form, scope: k })}
+              className={`rounded-md px-3 py-1.5 transition ${form.scope === k ? "bg-white font-medium text-slate-900 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{l}</button>))}
         </div>
         <details className="mt-3 text-sm">
           <summary className="cursor-pointer text-slate-600">More options: only some sections, skip sections, sitemap, PageSpeed</summary>
-          <div className="mt-2 grid gap-3 md:grid-cols-3">
+          <div className="mt-2 grid gap-3 md:grid-cols-4">
+            <Field label="Page limit (optional)" hint="Leave empty for the choice above"><input className={inputCls} type="number" min={1} max={1000} value={form.max} onChange={(e) => setForm({ ...form, max: e.target.value })} placeholder={form.scope === "full" ? "1000" : "50"} /></Field>
             <Field label="Only crawl URLs containing" hint="One per line, e.g. /blog/ or /product/*/reviews"><textarea className={inputCls} rows={2} value={form.include} onChange={(e) => setForm({ ...form, include: e.target.value })} /></Field>
             <Field label="Skip URLs containing" hint="One per line, e.g. /tag/ or ?page="><textarea className={inputCls} rows={2} value={form.exclude} onChange={(e) => setForm({ ...form, exclude: e.target.value })} /></Field>
             <Field label="Sitemap URL (optional)" hint="Used in addition to /sitemap.xml and robots.txt"><input className={inputCls} value={form.sitemap} onChange={(e) => setForm({ ...form, sitemap: e.target.value })} placeholder="https://example.com/page-sitemap.xml" /></Field>
           </div>
           <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={form.psi} onChange={(e) => setForm({ ...form, psi: e.target.checked })} />
-            Also run Google PageSpeed (Core Web Vitals; sends the start URL to Google)</label>
+            Also test speed with Google PageSpeed (Core Web Vitals, mobile and desktop; sends the start URL to Google)</label>
         </details>
         <ErrorText error={startErr} />
-        <p className="mt-2 text-xs text-slate-500">Most audits finish in 1 to 3 minutes: pages are crawled for at most 2 minutes, then links, images and site settings are checked in parallel. The crawler identifies itself as OneStopSEO-Bot, respects robots.txt and Crawl-delay, slows down when a site asks it to, and only visits pages on this site.</p>
+        <p className="mt-2 text-xs text-slate-500">{form.scope === "full"
+          ? "The whole-website check crawls every page it can reach from the home page and the sitemap (up to 1,000 pages or 15 minutes of crawling), then checks links, images, security and site settings and builds the report. Small sites take a few minutes, large ones up to about 20."
+          : "A quick check crawls the first 50 pages for at most 2 minutes, then runs the same checks."} The crawler identifies itself as OneStopSEO-Bot, respects robots.txt and Crawl-delay, slows down when a site asks it to, and only visits pages on this site.</p>
       </Card>
 
+      {running && (() => {
+        const ll = live?.live, plan = ll?.plan ?? [];
+        const at = Math.max(0, plan.findIndex((x) => x.key === ll?.step));
+        const steps = plan.length ? plan.map((x, n) => ({ key: x.key, label: x.label, status: n < at ? "ok" : n === at ? "running" : "waiting" }))
+          : [{ key: "wait", label: "Waiting to start", status: "running" }];
+        const counts = ll && ll.total > 0 && ll.step === "crawl" ? ` · ${ll.done} page${ll.done === 1 ? "" : "s"} crawled${ll.queued ? `, ${ll.queued} links waiting` : ""}` : "";
+        return <WorkingStage title={form.scope === "full" || (live?.live?.total ?? 0) > 50 ? "Checking the whole website" : "Website audit in progress"}
+          subject={form.url.trim()} steps={steps} now={ll ? `${ll.stage}${counts}` : undefined} startedAt={live?.started_at}
+          footnote="Every page, link and setting is really fetched and checked; the report is built from what was found." />;
+      })()}
       {running && (
         <Card title={<span className="flex items-center gap-2"><span className="running-dot" /> {live?.live?.stage ?? "Waiting to start"}</span>}>
           {live?.live && live.live.total > 0 && <>
@@ -121,11 +145,27 @@ export function AuditTab({ project }: { project: Project }) {
           {lg && lg.nodes.length > 0
             ? <SiteGraph nodes={lg.nodes.map(([path, status, depth]) => ({ path, status, depth }))} edges={lg.edges} height={360} />
             : <p className="text-sm text-slate-500">The graph appears as soon as the first page is crawled.</p>}
-          <BulbString className="mt-3" lit={live?.live && live.live.total > 0 ? live.live.done / live.live.total : undefined} count={30} />
           <p className="mt-2 text-xs text-slate-500">Live from the crawler: every dot is a page actually fetched, every line a link found on it. Crawling stops after 2 minutes or at the page limit, whichever comes first.</p>
         </Card>)}
+      {s && !running && (finished || doneKey === 0) && (
+        <div ref={reportRef} className="anim-in overflow-hidden rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-sky-50 p-5 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-[11px] font-semibold uppercase tracking-[.18em] text-violet-700">{finished ? "Done · your report is ready" : "Latest report"}</p>
+              <h3 className="mt-1 text-lg font-semibold text-slate-900">{s.start_url || form.url}</h3>
+              <p className="text-sm text-slate-600">{s.pages_crawled} pages checked · {s.issues_total} issues ({s.issues_by_severity.high ?? 0} high) · health {s.health_score ?? "n/a"}/100
+                {s.crawl_complete === false ? ` · partial: ${s.stop_reason || "limit reached"}` : " · every reachable page checked"}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button onClick={() => download(`/api/projects/${project.id}/audit/report.pdf`, "website-audit-report.pdf").catch((e) => setStartErr(e.message))}
+                className="rounded-lg bg-gradient-to-r from-violet-600 to-sky-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:brightness-110">Download the report (PDF)</button>
+              <button onClick={() => download(`/api/projects/${project.id}/audit/report.pdf?kind=checklist`, "audit-checklist.pdf").catch((e) => setStartErr(e.message))}
+                className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Fix checklist (PDF)</button>
+            </div>
+          </div>
+        </div>)}
       {live?.status === "failed" && live.error && <ErrorText error={`The last audit did not finish. ${live.error}${s ? " The results below are from the previous audit." : ""}`} />}
-      {s && (
+      {s && !running && (
         <div className="grid gap-4 sm:grid-cols-4">
           {[["Health score", s.health_score ?? "n/a"], ["Pages crawled", s.pages_crawled], ["Issues", s.issues_total],
             ["High severity", s.issues_by_severity.high ?? 0]].map(([k, v]) => (
@@ -142,7 +182,7 @@ export function AuditTab({ project }: { project: Project }) {
           </p>
         </div>
       )}
-      {audit.data && all.length > 0 && (
+      {audit.data && all.length > 0 && !running && (
         <div className="flex flex-wrap gap-2">
           <button onClick={() => setCat("all")} className={`rounded-full border px-3 py-1 text-xs ${cat === "all" ? "border-blue-700 bg-blue-50 text-blue-800" : "border-slate-200 bg-white"}`}>All ({all.length})</button>
           {Object.entries(cats).map(([k, label]) => {
@@ -152,9 +192,9 @@ export function AuditTab({ project }: { project: Project }) {
         </div>
       )}
       {s && !running && <AuditResults key={`results-${doneKey}`} projectId={project.id} />}
-      {audit.data?.analysis && <SiteAnalysisCard a={audit.data.analysis} />}
-      <PageSpeedCard key={`psi-${psiKey}`} projectId={project.id} />
-      {audit.data && all.length > 0 && (
+      {audit.data?.analysis && !running && <SiteAnalysisCard a={audit.data.analysis} />}
+      {!running && <PageSpeedCard key={`psi-${psiKey}`} projectId={project.id} />}
+      {audit.data && all.length > 0 && !running && (
         <Card title={`Issues: ${groupIssues(issues).length} kinds on ${new Set(issues.map((i) => i.url)).size} page(s)`} actions={<>
           <select className={inputCls} value={sev} onChange={(e) => setSev(e.target.value)}>
             <option value="all">All severities</option><option value="high">High (critical)</option>
@@ -294,7 +334,12 @@ function AuditResults({ projectId }: { projectId: number }) {
 }
 
 function SiteAnalysisCard({ a }: { a: SiteAnalysis }) {
-  const [tab, setTab] = useState<"cannibal" | "links" | "ai" | "content">("cannibal");
+  const [tab, setTabRaw] = useState<"cannibal" | "links" | "ai" | "content">("cannibal");
+  const [lim, setLim] = useState(10);  // long lists show 10 at a time (a large site can have hundreds)
+  const setTab = (k: typeof tab) => { setTabRaw(k); setLim(10); };
+  const more = (n: number) => n > lim && (
+    <button onClick={() => setLim((x) => x + 20)} className="mt-2 rounded-md border border-slate-200 bg-white px-3 py-1 text-xs text-blue-700 hover:bg-slate-50">
+      Show {Math.min(20, n - lim)} more of {n - lim} remaining</button>);
   const tabs: [typeof tab, string][] = [["cannibal", `Cannibalisation (${a.cannibalization.length})`],
     ["links", `Internal link suggestions (${a.link_suggestions.length})`], ["content", `Duplicates & stuffing (${a.near_duplicates.length + a.keyword_stuffing.length})`],
     ["ai", "AI crawler access"]];
@@ -303,33 +348,35 @@ function SiteAnalysisCard({ a }: { a: SiteAnalysis }) {
       <div className="mb-3 flex flex-wrap gap-2">{tabs.map(([k, l]) => (
         <button key={k} onClick={() => setTab(k)} className={`rounded-full border px-3 py-1 text-xs ${tab === k ? "border-blue-700 bg-blue-50 text-blue-800" : "border-slate-200 bg-white"}`}>{l}</button>))}</div>
       {tab === "cannibal" && (a.cannibalization.length ? (
-        <div className="space-y-3">{a.cannibalization.map((g, n) => (
+        <div className="space-y-3">{a.cannibalization.slice(0, lim).map((g, n) => (
           <div key={n} className="rounded-md border border-slate-200 p-3 text-sm">
             <div className="font-semibold">Topic “{g.topic}” · {g.intent} intent · {g.urls.length} pages</div>
-            <ul className="mt-1 list-disc pl-5">{g.urls.map((u) => <li key={u}><a className="text-blue-700" href={u} target="_blank" rel="noreferrer">{short(u)}</a> <span className="text-slate-500">“{g.titles[u]}”</span></li>)}</ul>
-            <div className="mt-1 text-xs text-slate-600">Evidence: {g.evidence.map((e) => `${short(e.a)} ↔ ${short(e.b)}: title/H1 overlap ${Math.round(e.title_h1_overlap * 100)}%, text similarity ${Math.round(e.body_similarity * 100)}%`).join("; ")}</div>
+            <ul className="mt-1 list-disc pl-5">{g.urls.slice(0, 10).map((u) => <li key={u}><a className="text-blue-700" href={u} target="_blank" rel="noreferrer">{short(u)}</a> <span className="text-slate-500">“{g.titles[u]}”</span></li>)}
+              {g.urls.length > 10 && <li className="text-slate-500">and {g.urls.length - 10} more pages</li>}</ul>
+            <div className="mt-1 text-xs text-slate-600">Evidence: {g.evidence.slice(0, 3).map((e) => `${short(e.a)} ↔ ${short(e.b)}: title/H1 overlap ${Math.round(e.title_h1_overlap * 100)}%, text similarity ${Math.round(e.body_similarity * 100)}%`).join("; ")}</div>
             <div className="mt-1"><b>Recommendation:</b> {g.recommendation}.</div>
             <div className="text-xs text-slate-500">{g.data_note}</div>
-          </div>))}</div>
+          </div>))}{more(a.cannibalization.length)}</div>
       ) : <Empty>No pages compete for the same topic and intent. Pages are only flagged when the title/H1, the body text and the intent all match.</Empty>)}
       {tab === "links" && (a.link_suggestions.length ? (
         <div className="overflow-x-auto"><table className="w-full text-sm">
           <thead><tr className="border-b text-left text-slate-500"><th className="py-2">Priority</th><th>Add a link on</th><th>Pointing to</th><th>Anchor text</th><th>Why</th></tr></thead>
-          <tbody>{a.link_suggestions.map((l, n) => (
+          <tbody>{a.link_suggestions.slice(0, lim).map((l, n) => (
             <tr key={n} className="border-b border-slate-100 align-top">
               <td className="py-1.5"><Pill value={l.priority} /></td>
               <td className="pr-3"><a className="text-blue-700" href={l.source} target="_blank" rel="noreferrer">{short(l.source)}</a></td>
               <td className="pr-3"><a className="text-blue-700" href={l.target} target="_blank" rel="noreferrer">{short(l.target)}</a></td>
               <td className="pr-3 font-medium">{l.anchor}</td><td className="text-xs text-slate-600">{l.reason}</td></tr>))}</tbody>
         </table>
+        {more(a.link_suggestions.length)}
         {a.weak_pages.length > 0 && <p className="mt-2 text-xs text-slate-500">{a.weak_pages.length} page(s) have 0–1 inbound internal links: {a.weak_pages.slice(0, 8).map((w) => short(w.url)).join(", ")}{a.weak_pages.length > 8 ? "…" : ""}</p>}
         </div>
       ) : <Empty>No missing links between related pages were found.</Empty>)}
       {tab === "content" && (
         <div className="space-y-3 text-sm">
-          {a.near_duplicates.length ? <div><div className="font-semibold">Near-duplicate pages</div><ul className="list-disc pl-5">{a.near_duplicates.map((d, n) => <li key={n}>{short(d.a)} ↔ {short(d.b)}: {Math.round(d.similarity * 100)}% the same text</li>)}</ul></div>
+          {a.near_duplicates.length ? <div><div className="font-semibold">Near-duplicate pages</div><ul className="list-disc pl-5">{a.near_duplicates.slice(0, lim).map((d, n) => <li key={n}>{short(d.a)} ↔ {short(d.b)}: {Math.round(d.similarity * 100)}% the same text</li>)}</ul>{more(a.near_duplicates.length)}</div>
             : <p className="text-slate-600">No near-duplicate pages.</p>}
-          {a.keyword_stuffing.length ? <div><div className="font-semibold">Possible keyword stuffing</div><ul className="list-disc pl-5">{a.keyword_stuffing.map((k) => <li key={k.url}>{short(k.url)}: “{k.phrase}” {k.count}× in {k.words} words ({k.share}%), {k.note}</li>)}</ul></div>
+          {a.keyword_stuffing.length ? <div><div className="font-semibold">Possible keyword stuffing</div><ul className="list-disc pl-5">{a.keyword_stuffing.slice(0, lim).map((k) => <li key={k.url}>{short(k.url)}: “{k.phrase}” {k.count}× in {k.words} words ({k.share}%), {k.note}</li>)}</ul>{more(a.keyword_stuffing.length)}</div>
             : <p className="text-slate-600">No unnatural keyword repetition found.</p>}
         </div>)}
       {tab === "ai" && (

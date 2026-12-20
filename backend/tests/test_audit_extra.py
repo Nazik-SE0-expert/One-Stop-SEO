@@ -59,3 +59,32 @@ def test_audit_graph_quick_wins_and_reports(client, seeded_site):
 
     other = register(client, "audit-extra2@example.com")
     assert client.get(f"/api/projects/{pid}/audit/graph", headers=other).status_code in (403, 404)
+
+
+def test_whole_site_audit_reports_real_stages_in_order(client, seeded_site, monkeypatch):
+    """One click checks the whole site: larger limits, and every stage the UI shows is reported as it starts."""
+    from app.agents import base
+    c = Crawler(full=True)
+    try:
+        assert c.max_pages == 1000 and c.time_budget == 900
+    finally:
+        c.close()
+    steps = []
+    real = base.AgentContext.progress
+    def spy(self, stage, done=0, total=0, **extra):
+        if extra.get("step") and (not steps or steps[-1][0] != extra["step"]):
+            steps.append((extra["step"], [p["key"] for p in extra["plan"]]))
+        return real(self, stage, done, total, **extra)
+    monkeypatch.setattr(base.AgentContext, "progress", spy)
+    h = register(client, "audit-full@example.com")
+    pid = client.post("/api/projects/default", headers=h).json()["id"]
+    t = client.post(f"/api/projects/{pid}/workflows", headers=h, json={"workflow": "site_audit", "inputs": {
+        "website_url": seeded_site, "full_site": True}}).json()
+    orchestrator.run_workflow(t["id"])
+    # the API also starts the run in the background, so two runs of it may interleave: compare first appearances
+    keys = list(dict.fromkeys(k for k, _ in steps))
+    plan = steps[0][1]
+    assert plan == ["start", "crawl", "checks", "analyse", "save"]  # no PageSpeed asked: not promised
+    assert keys == plan  # every stage, in the order it really ran
+    s = client.get(f"/api/projects/{pid}/results?result_type=audit_summary", headers=h).json()[0]["output"]
+    assert s["crawl_complete"] and s["pages_crawled"] >= 3

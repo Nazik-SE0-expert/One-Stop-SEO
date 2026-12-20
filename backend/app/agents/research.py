@@ -58,17 +58,32 @@ class WebsiteAuditAgent(Agent):
             raise AgentSkipped("No website URL on this project, so there is nothing to crawl.")
         i = ctx.inputs or {}
         max_pages = int(i.get("max_pages") or 0) or None
-        stage = {"text": "Starting"}
+        full = bool(i.get("full_site"))
+        # the run's real stages, in order (shown live; only stages this run will do)
+        plan = [{"key": "start", "label": "Reading robots.txt and the sitemap"},
+                {"key": "crawl", "label": "Crawling every page it can reach" if full else "Crawling pages"},
+                {"key": "checks", "label": "Checking links, images, security and site settings"},
+                {"key": "analyse", "label": f"Running {len(ISSUE_TYPES)} checks and the content analysis"}]
+        plan.append({"key": "save", "label": "Saving the results for the report"})
+        if i.get("pagespeed"):  # runs after the crawl results are saved
+            plan.append({"key": "pagespeed", "label": "Testing speed with Google PageSpeed (mobile and desktop)"})
+        STAGE_KEY = {"Reading robots.txt and the sitemap": "start", "Crawling pages": "crawl",
+                     "Checking links, images and site settings": "checks"}
+        stage = {"text": "Starting", "key": "start"}
+
+        def report(key, text, done=0, total=0, **extra):
+            stage.update(key=key, text=text)
+            ctx.progress(text, done, total, step=key, plan=plan, **extra)
 
         def on_stage(text):
-            stage["text"] = text
-            ctx.progress(text, 0, 0)
+            report(STAGE_KEY.get(text, stage["key"]), text)
 
         def on_page(pages, queued):  # live crawl: real pages and links so far (drawn as a site graph)
-            ctx.progress(stage["text"], len(pages), crawler.max_pages, queued=queued, graph=live_graph(pages))
+            ctx.progress(stage["text"], len(pages), crawler.max_pages, queued=queued, graph=live_graph(pages),
+                         step=stage["key"], plan=plan)
 
         crawler = Crawler(max_pages=max_pages, include=i.get("include") or [], exclude=i.get("exclude") or [],
-                          sitemap_url=i.get("sitemap_url") or "", on_page=on_page, on_stage=on_stage)
+                          sitemap_url=i.get("sitemap_url") or "", on_page=on_page, on_stage=on_stage, full=full)
         llms_txt = None
         try:
             result = crawler.crawl(url)
@@ -83,13 +98,14 @@ class WebsiteAuditAgent(Agent):
             raise RuntimeError(blocked_message(result))
 
         db, pid = ctx.db, ctx.project.id
-        ctx.progress("Running the checks", len(result.pages), len(result.pages))
+        report("analyse", f"Running the checks on {len(result.pages)} pages", len(result.pages), len(result.pages))
         issues = run_audit(result)
         html_ok = [p for p in result.pages if p.status_code == 200 and not p.error and "html" in p.content_type
                    and not p.redirected]
         extra, insights = site_analysis.analyse(html_ok[:800], result.robots_txt, result.start_url, llms_txt)
         issues += extra
         # Keep only the latest crawl per project. Everything is computed first, so the write is one short transaction.
+        report("save", "Saving the results for the report")
         db.commit()
         db.execute(delete(CrawledPage).where(CrawledPage.project_id == pid))
         db.execute(delete(AuditIssue).where(AuditIssue.project_id == pid))
@@ -134,6 +150,7 @@ class WebsiteAuditAgent(Agent):
 
         # Optional: Google PageSpeed Insights (Core Web Vitals) for the start page, only when asked.
         if ctx.inputs.get("pagespeed"):
+            report("pagespeed", "Testing speed with Google PageSpeed (mobile and desktop)")
             psi = {}
             for strategy in ("mobile", "desktop"):
                 try:

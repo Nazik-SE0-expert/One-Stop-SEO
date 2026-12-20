@@ -434,8 +434,10 @@ class Crawler:
 
     def __init__(self, max_pages: int | None = None, delay: float | None = None, check_links: bool = True,
                  include: list[str] | None = None, exclude: list[str] | None = None, sitemap_url: str = "",
-                 on_page=None, on_stage=None, time_budget: float | None = None, workers: int | None = None):
-        self.max_pages = max_pages or settings.crawl_max_pages
+                 on_page=None, on_stage=None, time_budget: float | None = None, workers: int | None = None,
+                 full: bool = False):
+        self.full = full  # whole-site audit: larger page and check limits
+        self.max_pages = max_pages or (settings.crawl_full_max_pages if full else settings.crawl_max_pages)
         self.delay = settings.crawl_delay_seconds if delay is None else delay
         self.check_links = check_links
         self.include = [x for x in (include or []) if x.strip()]
@@ -443,7 +445,8 @@ class Crawler:
         self.sitemap_url = (sitemap_url or "").strip()
         self.on_page = on_page  # called after every crawled page: on_page(pages, queued)
         self.on_stage = on_stage  # called when the crawl moves to a new stage: on_stage(text)
-        self.time_budget = settings.crawl_time_budget_seconds if time_budget is None else time_budget
+        self.time_budget = (settings.crawl_full_time_budget_seconds if full else settings.crawl_time_budget_seconds) \
+            if time_budget is None else time_budget
         self.workers = max(1, workers or settings.crawl_workers)
         self.client = httpx.Client(
             timeout=httpx.Timeout(settings.crawl_timeout_seconds, connect=8.0),
@@ -762,11 +765,12 @@ class Crawler:
         site: dict = {}
         if self.check_links:
             self._stage("Checking links, images and site settings")
-            check_budget = settings.crawl_check_budget_seconds
+            check_budget = settings.crawl_full_check_budget_seconds if self.full else settings.crawl_check_budget_seconds
             # Internal links that were discovered but not crawled, external links and images (bounded samples).
-            unchecked = [u for u in seen if u not in link_status and robots.can_fetch(ua, u)][:80]
-            ext = sorted({u for p in pages for u in p.external_links})[:50]
-            imgs = sorted({u for p in pages for u in p.image_urls})[:60]
+            n_int, n_ext, n_img = (400, 250, 400) if self.full else (80, 50, 60)
+            unchecked = [u for u in seen if u not in link_status and robots.can_fetch(ua, u)][:n_int]
+            ext = sorted({u for p in pages for u in p.external_links})[:n_ext]
+            imgs = sorted({u for p in pages for u in p.image_urls})[:n_img]
             # Links on the audited site get the same gentle pace as the crawl; other hosts are checked 8 at a time.
             own_pool = ThreadPoolExecutor(workers)
             pool = ThreadPoolExecutor(8)

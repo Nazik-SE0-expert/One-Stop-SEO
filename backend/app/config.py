@@ -111,6 +111,10 @@ class Settings(BaseSettings):
     crawl_workers: int = 4  # parallel requests to the audited site (1 when robots.txt asks for a Crawl-delay >= 1 s)
     crawl_time_budget_seconds: float = 120.0  # page crawling stops here so a full audit ends in about 3 minutes
     crawl_check_budget_seconds: float = 40.0  # link, image and site-setting checks (run in parallel)
+    # "Check the whole website": every page it can reach, still polite (robots.txt, Crawl-delay, same pace)
+    crawl_full_max_pages: int = 1000
+    crawl_full_time_budget_seconds: float = 900.0  # 15 minutes of crawling at most
+    crawl_full_check_budget_seconds: float = 150.0
     crawler_user_agent: str = "OneStopSEO-Bot/0.1 (+academic project crawler)"
 
     @property

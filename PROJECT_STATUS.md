@@ -260,3 +260,12 @@ Views that fetch with their own code (not `useData`) still refresh on their own 
 | Real steps, never a timer | Keyword research and Local keyword research report each stage as it starts (`progress` callback -> `ctx.progress` -> `live` on `GET /api/projects/{id}/tasks`); the plan lists only stages that run will do. Multi-agent workflows show their real agent steps | New backend test (191 pass) |
 | Local SEO audit | `LocalAuditStudio.tsx`: while an audit runs only the stage is shown (the audit's own 9 server-side steps); "Show the form and history" brings the page back | Browser |
 
+## Website Audit: whole-website check with one click (2026-12-20)
+
+| What | Where | Checked |
+|---|---|---|
+| "Check the whole website" (default) | `full_site` input: crawls every page reachable from the home page and the sitemap, up to 1,000 pages / 15 min of crawling (`CRAWL_FULL_*` settings), still polite (robots.txt, Crawl-delay, same pace); larger link, image and site-setting checks; Google PageSpeed on by default (can be switched off). "Quick check" keeps the old 50-page / 2-minute audit | Browser: quotes.toscrape.com, 429 pages in about 3 min 20 s |
+| Live stages | The audit agent reports its real stages (robots/sitemap, crawl, checks, analysis, save, PageSpeed) with the plan; the page shows the "system working" stage with pages crawled and links waiting, plus the live site graph; the old results are hidden while it runs | New backend test (stages in order) |
+| Report at the end | "Done · your report is ready" card with the PDF report and fix checklist, scrolled into view when the audit finishes | Browser; PDF 4 s for 429 pages |
+| Long results stay readable | Issues grouped by kind; site-analysis lists show 10 at a time with "Show more" (page went from 85,000 px to 5,500 px for 429 pages) | Browser |
+

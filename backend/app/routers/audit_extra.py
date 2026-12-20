@@ -83,6 +83,7 @@ def audit_live(project_id: int, user: User = Depends(get_current_user), db: Sess
         msgs = [re.sub(r"^\w+(Error|Exception): ", "", s.error or "") for s in steps if s.error]
         error = " ".join(m for m in msgs if m) or error
     return {"task_id": t.id, "status": t.status, "error": error, "live": live, "progress": t.progress,
+            "started_at": t.started_at or t.created_at,
             "input": {k: (t.input or {}).get(k) for k in ("url", "website_url", "max_pages", "include", "exclude", "sitemap_url")}}
 
 
