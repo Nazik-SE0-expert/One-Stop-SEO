@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, getActiveProject } from "@/lib/api";
+import { useData } from "@/components/tabs/common";
 import { Shell } from "@/components/ui";
 import { when } from "@/components/research/Library";
 
@@ -19,7 +20,7 @@ export default function SettingsPage() {
     api.get<{ checked_at: string; checks: Check[]; note: string }>(`/api/status/live${refresh ? "?refresh=true" : ""}`)
       .then(setData).finally(() => setBusy(false));
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { Promise.resolve().then(() => load()); }, [load]);
   const groups = data ? [...new Set(data.checks.map((c) => c.group))] : [];
   const count = (s: Check["status"]) => data?.checks.filter((c) => c.status === s).length ?? 0;
 
@@ -47,6 +48,8 @@ export default function SettingsPage() {
           <span className="mt-2 inline-block text-sm font-medium text-violet-700">Open →</span>
         </Link>
       </section>
+
+      <ConnectedFlows />
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -79,5 +82,35 @@ export default function SettingsPage() {
           Free options are listed in <code>docs/FREE_SERVICES.md</code>. Restart the backend after changing keys.</p>
       </section>
     </Shell>
+  );
+}
+
+type Flow = { id: string; from: string; to: string; when: string; what: string; runs: number; last_run: string | null; last_detail: string };
+
+/** Connected data flows between modules (run automatically; each run is in the activity log). */
+function ConnectedFlows() {
+  const [pid, setPid] = useState<number | null>(null);
+  useEffect(() => { Promise.resolve().then(() => setPid(getActiveProject())); }, []);  // browser-only value: after hydration
+  return pid ? <FlowList pid={pid} /> : null;
+}
+
+function FlowList({ pid }: { pid: number }) {
+  const flows = useData<Flow[]>(`/api/projects/${pid}/connections`);
+  return (
+    <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
+      <h2 className="text-lg font-semibold">Connected data flows</h2>
+      <p className="text-xs text-slate-500">Sections share one database and refresh each other live. These flows also move results between sections automatically, for the client site selected in the sidebar. They never duplicate, delete or send anything outside the app.</p>
+      {flows.error ? <p className="mt-3 text-sm text-red-700">{flows.error}</p> : (
+        <ul className="mt-3 divide-y divide-slate-100">
+          {(flows.data ?? []).map((f) => (
+            <li key={f.id} className="grid gap-1 py-2.5 text-sm md:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_9rem]">
+              <div><b>{f.from}</b> <span className="text-slate-400">→</span> <b>{f.to}</b></div>
+              <div className="text-slate-600">When {f.when}: {f.what}.</div>
+              <div className="text-xs text-slate-500 md:text-right" title={f.last_detail}>{f.runs ? `${f.runs} run${f.runs > 1 ? "s" : ""} · last ${when(f.last_run!)}` : "Not run yet"}</div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

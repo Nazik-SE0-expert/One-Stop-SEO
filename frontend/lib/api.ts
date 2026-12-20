@@ -1,3 +1,5 @@
+import { isDataMutation, mutationFinished, mutationStarted } from "./sync";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Project = {
@@ -123,6 +125,21 @@ export class ApiError extends Error {
 }
 
 async function request(path: string, init: RequestInit = {}): Promise<Response> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const tracked = typeof window !== "undefined" && isDataMutation(path, method);
+  if (!tracked) return requestRaw(path, init);
+  mutationStarted();
+  try {
+    const res = await requestRaw(path, init);
+    mutationFinished(true, "", path, method);
+    return res;
+  } catch (e) {
+    mutationFinished(false, e instanceof Error ? e.message : "Request failed", path, method);
+    throw e;
+  }
+}
+
+async function requestRaw(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);

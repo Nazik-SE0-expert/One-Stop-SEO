@@ -966,7 +966,10 @@ def handle_inbound(db, item: dict) -> None:
     cls = wa.classify_reply(item["body"])
     db.add(ChatMessage(project_id=integ.project_id, lead_id=lead.id if lead else None, direction="in", body=item["body"][:4000],
                        wa_from=item["from"], wa_message_id=item["id"], classification=cls))
+    before = None
     if lead:
+        from . import flows
+        before = flows.lead_snapshot(lead)
         lead.last_reply_at = now()
         if lead.stage in ("new", "contacted"):
             lead.stage = "replied"
@@ -978,6 +981,8 @@ def handle_inbound(db, item: dict) -> None:
         elif cls == "interested":
             lead.interest = "interested"
     db.commit()
+    if lead and before is not None:
+        flows.lead_changed(db, lead, before, None)
     log_action(db, "wa_reply", f"{'lead #' + str(lead.id) if lead else item['from']}: {cls}", None, integ.project_id)
 
 
@@ -994,7 +999,7 @@ def handle_status(db, item: dict) -> None:
 
 
 def activity(db, project_id: int, limit: int = 200) -> list[dict]:
-    prefixes = ("hunt_", "wa_", "lead_", "outreach_")
+    prefixes = ("hunt_", "wa_", "lead_", "outreach_", "flow_")
     rows = db.scalars(select(AuditLog).where(AuditLog.project_id == project_id).order_by(AuditLog.id.desc()).limit(1500)).all()
     return [{"at": r.created_at.isoformat(), "action": r.action, "detail": r.detail}
             for r in rows if r.action.startswith(prefixes)][:limit]

@@ -2,6 +2,7 @@
 
 import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, Project } from "@/lib/api";
+import { onDataChange } from "@/lib/sync";
 import { Button, Card, DataLabel, Empty, ErrorText, Field, inputCls } from "../ui";
 import { Chip, Kpi, SearchBox, useSorted } from "../insights/shared";
 
@@ -86,6 +87,7 @@ function useLoad<T>(path: string | null, every = 0) {
     if (!path) return;
     api.get<T>(path).then((d) => { setData(d); setError(""); }).catch((e) => setError(e instanceof Error ? e.message : "Load failed"));
   }, [path]);
+  useEffect(() => onDataChange(reload), [reload]); // live sync
   useEffect(() => {
     Promise.resolve().then(reload);
     if (!every) return;

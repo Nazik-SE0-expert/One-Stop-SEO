@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SyncIndicator } from "./LiveSync";
 import { useEffect, useState } from "react";
 import { API_URL } from "@/lib/api";
 import { AGENT_GROUPS, AGENTS } from "./agents";
@@ -35,6 +36,7 @@ export function StatusBar({ light = false }: { light?: boolean }) {
         : !status ? item(false, "Checking backend…")
         : [
             item(true, "Backend online"),
+            <SyncIndicator key="sync" />,
             item(status.llm.enabled, status.llm.enabled ? `AI agents: ${status.llm.model}` : "AI agents: no model key configured"),
             item(status.seo_provider.enabled, status.seo_provider.enabled ? "Keyword data: DataForSEO" : "Keyword data: provider not configured"),
             item(status.email_sending.enabled, status.email_sending.enabled ? "Email sending: SMTP" : "Email sending: not configured"),

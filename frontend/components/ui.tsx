@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { ReactNode, useEffect } from "react";
 import { getToken } from "@/lib/api";
+import LiveSync from "./site/LiveSync";
 import Sidebar from "./site/Sidebar";
 import { StatusBar } from "./site/SiteFooter";
 
@@ -122,6 +123,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="relative flex min-h-screen flex-col bg-slate-50 lg:pl-64">
       <div className="app-bg" aria-hidden />
       <Sidebar />
+      <LiveSync />
       <main className="anim-page relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 pb-6 pt-16 sm:px-6 lg:pt-6">{children}</main>
       <footer className="relative z-10 border-t border-slate-200 bg-white px-4 py-3 sm:px-6"><StatusBar light /></footer>
     </div>

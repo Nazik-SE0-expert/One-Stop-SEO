@@ -17,7 +17,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import ChatMessage, HuntCampaign, Integration, Lead, OutreachMessage, User
 from ..security import encrypt_secret, get_current_user, get_owned_project, log_action
-from ..services import hunt_prompt, hunter, llm
+from ..services import flows, hunt_prompt, hunter, llm
 from ..services import whatsapp as wa
 
 router = APIRouter(prefix="/api", tags=["client-hunter"])
@@ -184,6 +184,7 @@ class LeadPatch(BaseModel):
 @router.patch("/hunt/leads/{lead_id}")
 def patch_lead(lead_id: int, body: LeadPatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     lead = _get(db, user, Lead, lead_id)
+    before = flows.lead_snapshot(lead)
     if body.wa_optin:
         src = (body.wa_optin_source or lead.wa_optin_source or "").strip()
         if len(src) < 5:
@@ -209,7 +210,8 @@ def patch_lead(lead_id: int, body: LeadPatch, user: User = Depends(get_current_u
     lead.updated_at = _now()
     db.commit()
     log_action(db, "lead_updated", f"#{lead.id} {body.model_dump(exclude_none=True)}"[:300], user.id, lead.project_id)
-    return _lead(lead, brief=False)
+    flowed = flows.lead_changed(db, lead, before, user.id)
+    return {**_lead(lead, brief=False), "flows": flowed}
 
 
 @router.post("/hunt/leads/{lead_id}/analyze")
@@ -553,3 +555,21 @@ async def wa_webhook(request: Request, db: Session = Depends(get_db)):
     for s in parsed["statuses"]:
         hunter.handle_status(db, s)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ connected flows + live sync
+@router.get("/projects/{project_id}/connections")
+def project_connections(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    get_owned_project(project_id, user, db)
+    return flows.connections(db, project_id)
+
+
+@router.get("/sync/stamp")
+def sync_stamp(project_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Open screens poll this (cheap); when the stamp changes they reload their data."""
+    if project_id:
+        try:
+            get_owned_project(project_id, user, db, write=False)
+        except HTTPException:
+            project_id = None
+    return {"stamp": flows.change_stamp(db, user, project_id)}

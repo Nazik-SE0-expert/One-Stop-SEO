@@ -13,7 +13,7 @@ from ..db import get_db
 from ..models import Approval, Lead, Task, User
 from ..security import get_current_user, get_owned_project, log_action
 from ..services import leads as leadsvc
-from ..services import llm
+from ..services import flows, llm
 
 router = APIRouter(prefix="/api", tags=["leads"])
 
@@ -75,6 +75,7 @@ def add_lead(project_id: int, body: LeadIn, user: User = Depends(get_current_use
 @router.patch("/leads/{lead_id}")
 def edit_lead(lead_id: int, body: LeadPatch, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     lead = _lead(db, user, lead_id)
+    before = flows.lead_snapshot(lead)
     if body.stage is not None:
         if body.stage not in leadsvc.STAGES:
             raise HTTPException(422, f"stage must be one of {', '.join(leadsvc.STAGES)}")
@@ -87,6 +88,7 @@ def edit_lead(lead_id: int, body: LeadPatch, user: User = Depends(get_current_us
     lead.updated_at = datetime.now(timezone.utc)
     db.commit()
     log_action(db, "lead_updated", f"#{lead.id} {lead.stage}", user.id, lead.project_id)
+    flows.lead_changed(db, lead, before, user.id)
     return _out(lead)
 
 

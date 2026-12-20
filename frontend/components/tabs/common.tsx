@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, Task } from "@/lib/api";
+import { onDataChange } from "@/lib/sync";
 import { useWorkflow } from "@/lib/useWorkflow";
 import { Button, ErrorText, Pill } from "../ui";
 
@@ -14,6 +15,7 @@ export function useData<T>(path: string) {
       .catch((e) => setError(e instanceof Error ? e.message : "Load failed"));
   }, [path]);
   useEffect(() => { reload(); }, [reload]);
+  useEffect(() => onDataChange(reload), [reload]); // live sync: other sections, tabs and background jobs
   return { data, error, reload };
 }
 

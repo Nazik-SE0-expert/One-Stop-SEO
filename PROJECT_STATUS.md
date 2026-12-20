@@ -236,3 +236,17 @@ Hunter columns to `leads` (rating, reviews, Maps URL, hours, lead score, tempera
 reviews or profile status. Whether a number is on WhatsApp is only known when Meta accepts a message. "Ranks for
 local keywords" per lead is not checked (would need a paid SERP API per lead). No automatic sending rules (every send
 is a human action). Replies to messages the user sent by hand from their phone are not visible to the app.
+
+## Connected workspace: live sync + data flows between sections (2026-12-20)
+
+Same UI; internal working upgraded (Sheetgo-style connections).
+
+| Behaviour | How | Verified |
+|---|---|---|
+| A change anywhere refreshes every open view | `lib/sync.ts`: every successful create/edit/delete through `api` is announced in this tab and other tabs (BroadcastChannel); `useData` and Client Hunter views reload (debounced) and also on tab focus | Browser: lead marked qualified in tab B appeared in tab A's table without reload |
+| Background results appear by themselves | `GET /api/sync/stamp` (cheap change fingerprint: activity log, results, running tasks, leads, replies, audits, campaigns) polled every 8 s while visible | Browser: a lead added only on the server appeared after 8 s |
+| Switching sections keeps unfinished work | `components/site/LiveSync.tsx` remembers typed field values per page for the browser session (never passwords, tokens or files); after a successful save it keeps only what is still in the fields | Browser: typed command restored after visiting another section |
+| Clear feedback | Footer item "Sync: saving… / live · updated hh:mm:ss / last change failed (reason)" | Browser |
+| Data flows between modules | `services/flows.py`: Local SEO audit -> keyword list of the client site with that website (High-priority, max 20, no duplicates) and -> matching lead's analysis; lead won -> new client site (no duplicates); WhatsApp opt-in -> Contact with consent; opt-out / do-not-contact -> contact unsubscribed. Every run logged (`flow_*`); listed with run counts in Settings -> "Connected data flows" (`GET /api/projects/{id}/connections`) | 3 new backend tests (190 pass) |
+
+Views that fetch with their own code (not `useData`) still refresh on their own schedule or on reload.

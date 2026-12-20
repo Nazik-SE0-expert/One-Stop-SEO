@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..db import SessionLocal, get_db
 from ..models import LocalAudit, User
 from ..security import get_current_user, log_action
-from ..services import local_audit, local_sources
+from ..services import flows, local_audit, local_sources
 
 router = APIRouter(prefix="/api", tags=["local-audits"])
 _executor = ThreadPoolExecutor(max_workers=3, thread_name_prefix="local-audit")
@@ -122,6 +122,17 @@ def _run(audit_id: int) -> None:
             row.result, row.status, row.error = result, status, error
             row.finished_at = datetime.now(timezone.utc)
             db.commit()
+    _flow(audit_id)
+
+
+def _flow(audit_id: int) -> None:
+    """Connected flows: the finished audit feeds the keyword list / lead of the same website (see services/flows.py)."""
+    try:
+        with SessionLocal() as db:
+            flows.local_audit_done(db, audit_id)
+    except Exception:  # noqa: BLE001 - a flow must never break the audit itself
+        import logging
+        logging.getLogger("onestopseo.flows").exception("local audit flow failed for #%s", audit_id)
 
 
 def _retry(audit_id: int, section: str) -> None:
@@ -146,6 +157,7 @@ def _retry(audit_id: int, section: str) -> None:
             row.error = "" if result is not None else f"Running {section} again failed: {err}"
             row.finished_at = datetime.now(timezone.utc)
             db.commit()
+    _flow(audit_id)
 
 
 @router.get("/local-audit-providers")
