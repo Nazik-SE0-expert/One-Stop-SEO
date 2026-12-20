@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import FlowDiagram from "@/components/site/FlowDiagram";
 import { ReactNode, useMemo, useState } from "react";
 import { SystemStatus } from "@/lib/api";
 import { Card, Empty, ErrorText, Pill, Shell } from "@/components/ui";
@@ -71,6 +72,14 @@ export default function Dashboard() {
           </Link>
         ))}
       </div>
+
+      <section className="mb-6 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">How your sections connect</h2>
+          <Link href="/settings" className="text-sm font-medium text-violet-700 hover:underline">All connected flows →</Link>
+        </div>
+        <FlowDiagram compact />
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-3 lg:col-span-2">

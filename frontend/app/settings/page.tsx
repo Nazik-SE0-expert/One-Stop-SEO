@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import FlowDiagram from "@/components/site/FlowDiagram";
 import { useCallback, useEffect, useState } from "react";
 import { api, getActiveProject } from "@/lib/api";
 import { useData } from "@/components/tabs/common";
@@ -100,6 +101,7 @@ function FlowList({ pid }: { pid: number }) {
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
       <h2 className="text-lg font-semibold">Connected data flows</h2>
       <p className="text-xs text-slate-500">Sections share one database and refresh each other live. These flows also move results between sections automatically, for the client site selected in the sidebar. They never duplicate, delete or send anything outside the app.</p>
+      <div className="mt-4"><FlowDiagram /></div>
       {flows.error ? <p className="mt-3 text-sm text-red-700">{flows.error}</p> : (
         <ul className="mt-3 divide-y divide-slate-100">
           {(flows.data ?? []).map((f) => (
