@@ -530,6 +530,15 @@ def free_serp(query: str, country: str, exclude_domain: str = "", limit: int = 1
 
 def entities(pages: list[dict], language: str) -> dict:
     if not settings.google_nl_api_key:
+        from . import nlp
+        found = nlp.entities([p.get("text") or "" for p in pages], language)
+        if found is not None:
+            items = [{"name": e["name"], "type": e["type"], "pages": e["pages"], "avg_salience": None,
+                      "mentions": e["mentions"]} for e in found]
+            return record("google_nl_entities", "spaCy (open source)", model="en_core_web_sm named entities",
+                          status="ok" if items else "no_data", data={"entities": items}, label="heuristic",
+                          note="Free: names, organisations, places and products recognised by spaCy in the top pages "
+                               "(seen on 2+ pages). Google NL (GOOGLE_NL_API_KEY) adds salience.")
         from .local_keywords import rule_entities
         items = [{"name": e["name"], "type": "rule-based", "pages": e["mentions"] or 0, "avg_salience": None}
                  for e in rule_entities([p.get("text") or "" for p in pages], [])]

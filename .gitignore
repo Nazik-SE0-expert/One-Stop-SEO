@@ -12,3 +12,6 @@ frontend/.next/
 frontend/.env.local
 *.tsbuildinfo
 .env
+
+# Downloaded ML model files (see README: all-MiniLM-L6-v2)
+backend/models/

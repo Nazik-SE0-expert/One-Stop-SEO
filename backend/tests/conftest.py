@@ -9,7 +9,15 @@ from pathlib import Path
 import pytest
 
 _tmp = tempfile.mkdtemp()
-os.environ["DATABASE_URL"] = f"sqlite:///{_tmp}/test.db"
+# TEST_DATABASE_URL runs the whole suite on another database (e.g. a PostgreSQL test database: it is emptied first).
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_tmp}/test.db"
+if os.environ.get("TEST_DATABASE_URL"):
+    from sqlalchemy import MetaData, create_engine
+    _e = create_engine(os.environ["TEST_DATABASE_URL"])
+    _m = MetaData()
+    _m.reflect(_e)
+    _m.drop_all(_e)
+    _e.dispose()
 os.environ["LLM_PROVIDER"] = "none"
 os.environ["DATAFORSEO_LOGIN"] = ""
 os.environ["CRAWL_DELAY_SECONDS"] = "0"
@@ -17,6 +25,8 @@ os.environ["SMTP_HOST"] = ""
 os.environ["MONITOR_SCHEDULER_ENABLED"] = "false"
 os.environ["RESUME_INTERRUPTED_JOBS"] = "false"  # tests resume explicitly
 os.environ["ALLOW_PRIVATE_CRAWL"] = "true"  # the test site runs on localhost
+os.environ["CRAWL_RENDER_JS"] = "false"  # tests that need a browser switch it on themselves
+os.environ["KEYWORD_EMBEDDINGS"] = "false"  # deterministic lexical clustering; no model download in tests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402

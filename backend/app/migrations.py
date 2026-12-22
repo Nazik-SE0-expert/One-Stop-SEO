@@ -46,6 +46,12 @@ def _m4_client_hunter_lead_columns(engine: Engine, db: Session) -> None:
         _add_column(engine, "leads", col, ddl)
 
 
+def _m6_approval_target_length(engine: Engine, db: Session) -> None:
+    if engine.dialect.name == "postgresql":  # SQLite does not enforce VARCHAR lengths: nothing to change there
+        db.execute(text("ALTER TABLE approvals ALTER COLUMN target TYPE VARCHAR(2000)"))
+        db.flush()
+
+
 def _m5_saved_keyword_columns(engine: Engine, db: Session) -> None:
     for col, ddl in [("list_id", "INTEGER REFERENCES keyword_lists(id)"), ("role", "VARCHAR(20) DEFAULT ''"),
                      ("cpc", "FLOAT"), ("meta", "JSON")]:
@@ -58,6 +64,7 @@ MIGRATIONS = [
     (3, "tasks.title / kept / progress (Research Library, checkpoints)", _m3_task_library_columns),
     (4, "leads: Client Hunter columns (map facts, lead score, WhatsApp opt-in)", _m4_client_hunter_lead_columns),
     (5, "saved_keywords: list, role, CPC, data provenance (Keyword Research v2)", _m5_saved_keyword_columns),
+    (6, "approvals.target up to 2000 characters (PostgreSQL enforces lengths)", _m6_approval_target_length),
 ]
 
 

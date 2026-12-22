@@ -8,9 +8,11 @@ import html as html_lib
 import hashlib
 import ipaddress
 import json
+import logging
 import re
 import socket
 import ssl
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from concurrent.futures import TimeoutError as FuturesTimeout
@@ -24,6 +26,8 @@ from bs4 import BeautifulSoup
 
 from ..config import settings
 from .netguard import BlockedAddress, guard_request
+
+logger = logging.getLogger(__name__)
 
 GENERIC_ANCHORS = {"click here", "here", "read more", "more", "learn more", "this", "link", "click", "go",
                    "this page", "details", "more info", "continue"}
@@ -97,6 +101,8 @@ class PageData:
     phones: list[str] = field(default_factory=list)       # from tel: links, schema and "+.." numbers in the text
     local_business: dict = field(default_factory=dict)    # NAP from the first JSON-LD object with an address/phone
     text: str = ""  # full visible text (up to 40k chars) for site analysis; not stored in the database
+    rendered_js: bool = False  # content measured after running the page's JavaScript (raw HTML was almost empty)
+    raw_word_count: int | None = None  # words in the raw HTML when the page was rendered
     error: str = ""
 
     def to_dict(self) -> dict:
@@ -448,6 +454,10 @@ class Crawler:
         self.time_budget = (settings.crawl_full_time_budget_seconds if full else settings.crawl_time_budget_seconds) \
             if time_budget is None else time_budget
         self.workers = max(1, workers or settings.crawl_workers)
+        self._renders = 0
+        self._render_lock = threading.Lock()
+        from . import js_render
+        self._can_render = js_render.available()
         self.client = httpx.Client(
             timeout=httpx.Timeout(settings.crawl_timeout_seconds, connect=8.0),
             follow_redirects=True,
@@ -536,12 +546,89 @@ class Crawler:
                 if not page.charset:
                     m = re.search(r"charset=([\w-]+)", page.content_type)
                     page.charset = m.group(1) if m else None
+                self._maybe_render(page, r.text, host)
             if r.status_code == 429:
                 ra = r.headers.get("retry-after", "")
                 page.retry_after = min(float(ra), 15.0) if ra.replace(".", "", 1).isdigit() else 5.0
         except httpx.HTTPError as e:
             page.error = f"{type(e).__name__}: {e}"[:300]
         return page
+
+    def _crawl_scrapy(self, queue, sitemap_queue, seen, pages, host, delay, workers, deadline) -> tuple[str, bool]:
+        """Runs app.services.scrapy_engine in its own process; every page it prints becomes a PageData through the same
+        parser as the built-in engine. Returns (stop_reason, complete)."""
+        import subprocess
+        import sys
+        from pathlib import Path
+        start = [(u, d) for u, d in queue if self._wanted(u)] + [(u, None) for u in sitemap_queue if self._wanted(u)]
+        if not start:
+            return "", True
+        job = {"host": host, "start": start, "seen": sorted(seen), "include": self.include, "exclude": self.exclude,
+               "robots_token": ROBOTS_TOKEN, "delay": delay, "workers": workers,
+               "max_pages": max(1, self.max_pages - len(pages)), "time_budget": max(10, deadline - time.monotonic())}
+        self._stage("Crawling pages (Scrapy engine)")
+        proc = subprocess.Popen([sys.executable, "-m", "app.services.scrapy_engine", json.dumps(job)],
+                                cwd=str(Path(__file__).resolve().parents[2]), stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
+        stop_reason, refused = "", 0
+        try:
+            for line in proc.stdout:
+                if not line.startswith("{"):
+                    continue
+                d = json.loads(line)
+                page = PageData(url=d["url"], final_url=d["final_url"], status_code=d["status"],
+                                redirected=d["hops"] > 0, redirect_hops=d["hops"], content_type=d["content_type"],
+                                response_ms=d["ms"], html_bytes=d["bytes"], x_robots_tag=d["x_robots_tag"].lower(),
+                                depth=d["depth"])
+                page.block_reason = detect_block(d["status"], {"content-type": d["content_type"]}, d["html"])
+                if d["status"] == 200 and "html" in d["content_type"] and not page.block_reason:
+                    for k, v in parse_html(page.final_url, d["html"], host).items():
+                        setattr(page, k, v)
+                    self._maybe_render(page, d["html"], host)
+                pages.append(page)
+                refused = refused + 1 if page.status_code in (403, 429, 999) else 0
+                if self.on_page:
+                    self.on_page(pages, 0)
+                if refused >= 6:
+                    stop_reason = (f"the site started refusing requests after {len(pages) - refused} pages "
+                                   f"(HTTP {page.status_code})")
+                    proc.kill()
+                    break
+                if len(pages) >= self.max_pages:
+                    proc.kill()
+                    break
+            proc.wait(timeout=30)
+        except Exception as e:  # noqa: BLE001
+            proc.kill()
+            stop_reason = stop_reason or f"Scrapy engine stopped: {e}"[:200]
+        if proc.returncode not in (0, None) and not stop_reason and len(pages) < self.max_pages:
+            err = (proc.stderr.read() if proc.stderr else "")[-300:]
+            if err.strip():
+                stop_reason = f"Scrapy engine error: {err.strip().splitlines()[-1]}"
+        if not stop_reason and time.monotonic() >= deadline - 1:
+            stop_reason = f"time limit ({int(self.time_budget)} s) reached"
+        return stop_reason, not stop_reason and len(pages) < self.max_pages
+
+    def _maybe_render(self, page: PageData, raw_html: str, host: str) -> None:
+        """Pages that are empty without JavaScript are measured again after rendering (bounded per crawl)."""
+        from . import js_render
+        if not self._can_render or not js_render.looks_client_rendered(raw_html, page.word_count):
+            return
+        with self._render_lock:
+            if self._renders >= settings.crawl_render_max_pages:
+                return
+            self._renders += 1
+        try:
+            final, html, status = js_render.render(page.final_url or page.url)
+        except Exception as e:  # noqa: BLE001 - rendering is an extra; the raw measurement stays
+            logger.info("JS render failed for %s: %s", page.url, e)
+            return
+        if status and status != 200:
+            return
+        raw_words = page.word_count
+        for k, v in parse_html(final, html, host).items():
+            setattr(page, k, v)
+        page.rendered_js, page.raw_word_count = True, raw_words
 
     def _status(self, url: str, timeout: float = 8.0) -> tuple[int | None, int | None, str]:
         """HEAD (falling back to GET) a URL. Returns (status, content-length, error)."""
@@ -705,8 +792,12 @@ class Crawler:
         sitemap_queue = [u for u in sitemap_urls if _same_site(u, host) and u not in seen]
         refused_streak = 0
         retried: set[str] = set()  # pages answered with 429 get one more try after the pause the site asked for
+        if settings.crawler_engine == "scrapy":
+            stop_reason, complete_scrapy = self._crawl_scrapy(queue, sitemap_queue, seen, pages, host, delay, workers, deadline)
+            crawled.update(p.url for p in pages)
+            queue, sitemap_queue = ([], []) if complete_scrapy else (queue, sitemap_queue)
         with ThreadPoolExecutor(workers) as pool:
-            while (queue or sitemap_queue) and len(pages) < self.max_pages:
+            while settings.crawler_engine != "scrapy" and (queue or sitemap_queue) and len(pages) < self.max_pages:
                 if time.monotonic() >= deadline:
                     stop_reason = f"time limit ({int(self.time_budget)} s) reached"
                     break

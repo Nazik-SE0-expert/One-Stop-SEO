@@ -7,7 +7,8 @@ IS_SQLITE = settings.database_url.startswith("sqlite")
 # timeout: wait up to 30 s for another writer instead of failing with "database is locked" (several audits and
 # agents can save results at the same moment).
 connect_args = {"check_same_thread": False, "timeout": 30} if IS_SQLITE else {}
-engine = create_engine(settings.database_url, connect_args=connect_args)
+engine = create_engine(settings.database_url, connect_args=connect_args,
+                       **({} if IS_SQLITE else {"pool_pre_ping": True, "pool_size": 10, "max_overflow": 20}))
 
 if IS_SQLITE:
     @event.listens_for(engine, "connect")

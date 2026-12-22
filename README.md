@@ -52,6 +52,34 @@ compiled Cython modules. Installing SQLAlchemy with `DISABLE_SQLALCHEMY_CEXT=1` 
 **Low-memory PCs:** `npm run dev` can run out of memory on 8 GB machines. Use a production build instead:
 `$env:NODE_OPTIONS="--max-old-space-size=1200"; npx next build; npx next start -p 3000`.
 
+### PostgreSQL without Docker (Windows)
+
+1. Download the official "Windows x86-64" binaries zip from https://www.enterprisedb.com/download-postgresql-binaries
+   (check it against the `.sha256` file next to it) and extract `pgsql\bin`, `pgsql\lib` and `pgsql\share` to
+   `%USERPROFILE%\pgsql`.
+2. `%USERPROFILE%\pgsql\bin\initdb.exe -D %USERPROFILE%\pgdata -U onestop -W -A scram-sha-256 -E UTF8 --locale=C`
+   (choose a password), add `listen_addresses = 'localhost'` to `pgdata\postgresql.conf`, start it with
+   `pg_ctl -D %USERPROFILE%\pgdata -l %USERPROFILE%\pgdata\server.log start` and create the database:
+   `psql -U onestop -h localhost -d postgres -c "CREATE DATABASE onestopseo"`.
+3. Copy the existing data (stop the backend first; the SQLite file is left unchanged as the backup):
+   `.venv\Scripts\python scripts\sqlite_to_postgres.py sqlite:///./onestopseo.db postgresql+pg8000://onestop:PASSWORD@localhost:5432/onestopseo`
+4. Set `DATABASE_URL=postgresql+pg8000://onestop:PASSWORD@localhost:5432/onestopseo` in `backend/.env`.
+   `start.ps1` starts PostgreSQL before the backend. The test suite can run on PostgreSQL too:
+   `$env:TEST_DATABASE_URL="postgresql+pg8000://...:5432/onestopseo_test"` (that database is emptied first).
+
+The driver is `pg8000` (pure Python), because application control on this PC blocks compiled database drivers.
+
+### Open-source tools
+
+| Tool | Used for | Setup |
+|---|---|---|
+| all-MiniLM-L6-v2 (the Sentence Transformers model) | Semantic keyword clustering | Download `config.json`, `tokenizer.json` and `model.safetensors` from https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2 into `backend/models/all-MiniLM-L6-v2/`. It runs in numpy (`app/services/minilm.py`); the `sentence-transformers` package is used instead if it can be loaded. Without the files, clustering uses character-trigram similarity |
+| Scrapy | Optional crawl engine (`CRAWLER_ENGINE=scrapy`): robots.txt, AutoThrottle, retries; same page measurements as the built-in crawler | In requirements |
+| Playwright | Pages that are empty without JavaScript are measured after rendering (`CRAWL_RENDER_JS`, at most `CRAWL_RENDER_MAX_PAGES` per crawl) | In requirements; drives the installed Chrome, no browser download |
+| Lighthouse | Local lab scores when PageSpeed Insights is unavailable | `cd tools\lighthouse; npm install` |
+| spaCy (`en_core_web_sm`) | Named entities in top-ranking pages (`app/services/nlp.py`) | Optional. **Blocked on this PC** by application control (its compiled modules cannot load), as is PyTorch; the rule-based entity method is used here |
+| BeautifulSoup + lxml | HTML parsing | In requirements |
+
 ### Run with Docker (PostgreSQL)
 
 ```powershell

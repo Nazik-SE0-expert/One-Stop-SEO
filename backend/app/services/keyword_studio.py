@@ -8,6 +8,7 @@ import math
 import re
 from collections import Counter, defaultdict
 
+from ..config import settings
 from . import connectors
 
 QUESTION_RX = re.compile(r"^(how|what|why|when|who|where|which|can|is|are|do|does|should|will|could|would)\b")
@@ -98,28 +99,32 @@ _model = None
 
 
 def _embedder():
-    """Sentence Transformers model when the library is installed (optional, CPU). None otherwise."""
+    """(encode(texts) -> unit vectors, method name), or None. Sentence Transformers when it loads; otherwise the same
+    all-MiniLM-L6-v2 model run in numpy (app.services.minilm); None means the lexical method is used."""
     global _model
-    if _model is False:
+    if _model is False or not settings.keyword_embeddings:
         return None
     if _model is None:
         try:
             from sentence_transformers import SentenceTransformer  # type: ignore
-            _model = SentenceTransformer("all-MiniLM-L6-v2")
-        except Exception:  # noqa: BLE001 - not installed or model not downloadable: lexical method is used
-            _model = False
-            return None
-    return _model
+            st = SentenceTransformer("all-MiniLM-L6-v2")
+            _model = (lambda t: st.encode(t, normalize_embeddings=True, show_progress_bar=False),
+                      "semantic (Sentence Transformers all-MiniLM-L6-v2)")
+        except Exception:  # noqa: BLE001 - not installed or blocked: try the numpy implementation
+            from . import minilm
+            m = minilm.load()
+            _model = (m.encode, "semantic (all-MiniLM-L6-v2 sentence embeddings, numpy)") if m else False
+    return _model or None
 
 
 def similarity_fn(keywords: list[str]):
     """Returns (sim(i, j) -> 0-1, method name)."""
-    model = _embedder() if len(keywords) <= 3000 else None
-    if model is not None:
-        vecs = model.encode(keywords, normalize_embeddings=True, show_progress_bar=False)
-        return (lambda i, j: float(sum(a * b for a, b in zip(vecs[i], vecs[j])))), "semantic (Sentence Transformers all-MiniLM-L6-v2)"
+    emb = _embedder() if len(keywords) <= 3000 else None
+    if emb is not None:
+        vecs = emb[0](keywords)
+        return (lambda i, j: float(vecs[i] @ vecs[j])), emb[1]
     grams = [_ngrams(k) for k in keywords]
-    return (lambda i, j: _cos(grams[i], grams[j])), "lexical similarity (character trigrams; install sentence-transformers for semantic)"
+    return (lambda i, j: _cos(grams[i], grams[j])), "lexical similarity (character trigrams)"
 
 
 INTENT_GROUP = {"transactional": "buy", "commercial": "buy", "informational": "learn", "navigational": "nav"}

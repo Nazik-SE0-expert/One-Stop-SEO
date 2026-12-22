@@ -1,3 +1,4 @@
+import os
 """The audit works on any site: bot checks are recognised and reported (never bypassed), a time budget bounds
 the crawl, 429 makes the crawler slow down, and a refused audit keeps the previous results."""
 import threading
@@ -115,6 +116,7 @@ def test_blocked_audit_explains_and_keeps_previous_results(client, site):
     assert len(client.get(f"/api/projects/{pid}/audit/graph", headers=h).json()["nodes"]) == 5  # previous crawl kept
 
 
+@pytest.mark.skipif(not os.environ["DATABASE_URL"].startswith("sqlite"), reason="SQLite busy_timeout setting")
 def test_database_waits_for_other_writers_instead_of_failing():
     from app.db import engine
     with engine.connect() as conn:

@@ -127,6 +127,10 @@ class Settings(BaseSettings):
     crawl_full_time_budget_seconds: float = 900.0  # 15 minutes of crawling at most
     crawl_full_check_budget_seconds: float = 150.0
     crawler_user_agent: str = "OneStopSEO-Bot/0.1 (+academic project crawler)"
+    crawl_render_js: bool = True  # render pages that are empty without JavaScript (Playwright + installed Chrome)
+    crawl_render_max_pages: int = 15  # at most this many pages per crawl are rendered (each takes a few seconds)
+    keyword_embeddings: bool = True  # Sentence Transformers for semantic keyword clustering when installed
+    crawler_engine: str = "builtin"  # "builtin" or "scrapy" (Scrapy runs in its own process with AutoThrottle)
 
     @property
     def llm_enabled(self) -> bool:

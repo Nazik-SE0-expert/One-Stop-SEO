@@ -273,7 +273,7 @@ class Approval(Base):
     project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
     task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id"), index=True)
     action_type: Mapped[str] = mapped_column(String(60))  # update_page_field | send_campaign | publish_site
-    target: Mapped[str] = mapped_column(String(500))
+    target: Mapped[str] = mapped_column(String(2000))  # page URLs and keyword targets can exceed 500
     field: Mapped[str] = mapped_column(String(80), default="")
     current_value: Mapped[str] = mapped_column(Text, default="")
     proposed_value: Mapped[str] = mapped_column(Text, default="")
