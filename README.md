@@ -194,6 +194,17 @@ carries source, date, country, language and whether it is verified or an estimat
 **Settings → Data connections** (encrypted per workspace, test, usage, disconnect); API calls are cached, rate-limited
 and retried.
 
+**Results follow your inputs** (`services/relevance.py`). Each run works out a *service area*: the **City / area** field
+if filled, otherwise the places your website mentions (saved audit pages, or a short robots-respecting read of up to 6
+pages). The target country is treated as the searchers' country, not the area. Suggestions are also requested as
+"keyword + place" for the area's main places. Every keyword is then sorted: in your area, no place, elsewhere in the same
+country (kept, flagged), another location (left out), or off-topic (captions, games, jobs, licences, news, word
+meanings, other-language phrases; left out). Nothing is deleted: the **left-out list** shows each keyword with its
+reason and exports to CSV. Clusters are grouped by place and by the words beyond the main keyword; the pillar is the
+main keyword. These are rules, not a model, and are labelled that way. Place names come from **GeoNames**
+(cities over 15,000 people, regions and countries; https://www.geonames.org, licensed CC BY 4.0), built into
+`backend/app/data/places.json.gz` by `backend/scripts/build_places.py`.
+
 Standalone pages in the header, each with a project picker, run history, filters, sorting, CSV export and a
 "how each figure is produced" panel. The design follows the LocalFalcon review in `docs/LOCALFALCON_ANALYSIS.md`.
 

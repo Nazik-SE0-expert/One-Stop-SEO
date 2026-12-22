@@ -46,9 +46,11 @@ def queries_for(seed: str) -> list[tuple[str, str]]:
     return q
 
 
-def expand(seed: str, country: str, language: str, workers: int = 6, suggest=None) -> dict:
-    """Run the fan-out. Returns {rows: [{keyword, source}], queries, failed, errors}."""
-    qs = queries_for(seed)
+def expand(seed: str, country: str, language: str, workers: int = 6, suggest=None,
+           extra: list[str] | None = None) -> dict:
+    """Run the fan-out. `extra` adds prefixes such as '{seed} {service area}'. Returns {rows: [{keyword, source}],
+    queries, failed, errors}."""
+    qs = queries_for(seed) + [(q, "service area") for q in (extra or [])]
     suggest = suggest or local_keywords.autocomplete
 
     def one(item):

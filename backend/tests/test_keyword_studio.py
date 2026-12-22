@@ -103,7 +103,7 @@ def ads(monkeypatch):
         raise AssertionError(url)
 
     monkeypatch.setattr(google_ads, "http_json", fake_http)
-    monkeypatch.setattr(keyword_explorer.keyword_free, "expand", lambda s, c, l, suggest=None: {
+    monkeypatch.setattr(keyword_explorer.keyword_free, "expand", lambda s, c, l, suggest=None, extra=None: {
         "rows": [{"keyword": "desert safari dubai price", "source": "Google Autocomplete (autocomplete)"},
                  {"keyword": "how much is a desert safari in dubai", "source": "Google Autocomplete (question)"}],
         "queries": 3, "failed": 0, "errors": [], "fetched_at": "now"})
@@ -132,7 +132,7 @@ def test_google_ads_data_is_verified_and_never_used_as_difficulty(ads):
 
 def test_free_mode_scores_only_with_data_and_labels_missing_factors(monkeypatch):
     monkeypatch.setattr(keyword_explorer.settings, "dataforseo_login", "")
-    monkeypatch.setattr(keyword_explorer.keyword_free, "expand", lambda s, c, l, suggest=None: {
+    monkeypatch.setattr(keyword_explorer.keyword_free, "expand", lambda s, c, l, suggest=None, extra=None: {
         "rows": [{"keyword": "zoo tour price", "source": "Google Autocomplete (autocomplete)"}],
         "queries": 1, "failed": 0, "errors": [], "fetched_at": "now"})
 

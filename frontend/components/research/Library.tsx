@@ -17,7 +17,7 @@ export const MODULE_PAGE: Record<string, string> = {
 
 export function when(iso: string | null | undefined) {
   if (!iso) return "—";
-  const d = new Date(iso.endsWith("Z") || iso.includes("+") ? iso : iso + "Z");
+  const d = new Date(/(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : iso + "Z");
   return d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 }
 

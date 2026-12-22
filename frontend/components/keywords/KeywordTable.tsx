@@ -230,6 +230,7 @@ function Row({ r, kd, opp, missing, show, on, toggle, saved, serp, onSerp, onBri
       <td className="max-w-[22rem] px-3 py-2">
         <div className="flex flex-wrap items-center gap-1.5"><span className="font-medium text-slate-900">{r.keyword}</span>
           {r.role !== "other" && <span className={`rounded px-1 text-[10px] font-semibold uppercase ${r.role === "primary" ? "bg-violet-600 text-white" : "bg-violet-100 text-violet-800"}`}>{r.role}</span>}
+          {r.location?.status === "nearby" && <span className="rounded bg-amber-50 px-1 text-[10px] text-amber-800" title="Names a place in your service area's country that is not in your service area">{r.location.places[0]?.split(",")[0]}: outside your area</span>}
           {r.gsc && <span className="rounded bg-emerald-50 px-1 text-[10px] text-emerald-700" title={`Your Search Console: ${r.gsc.clicks} clicks, ${r.gsc.impressions} impressions, CTR ${r.gsc.ctr}%`}>GSC {r.gsc.clicks}c / {r.gsc.impressions}i</span>}
         </div>
         <div className="truncate text-[11px] text-slate-400" title={r.sources.join(", ")}>{r.cluster}</div>

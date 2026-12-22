@@ -47,6 +47,18 @@ def relevance(keyword: str, core: set[str]) -> float:
     return round(len(kw & core) / len(core), 2)
 
 
+LOCATION_FIT = {"in_area": 1.0, "none": 0.6, "unknown_area": 0.6, "nearby": 0.4, "other_location": 0.0}
+
+
+def _relevance_with_area(row: dict, core: set[str]) -> float:
+    """Word match with the business (60%) and fit with the service area (40%) when a location check ran."""
+    words_fit = relevance(row["keyword"], core)
+    loc = (row.get("location") or {}).get("status")
+    if loc is None:
+        return words_fit
+    return round(0.6 * words_fit + 0.4 * LOCATION_FIT.get(loc, 0.6), 2)
+
+
 def factors(row: dict, core: set[str]) -> dict:
     """Each factor 0-1 (higher = better opportunity) or None when its data is missing."""
     vol = row.get("volume")
@@ -60,7 +72,7 @@ def factors(row: dict, core: set[str]) -> dict:
         "difficulty": round(1 - float(kd if kd is not None else kd_est) / 100, 3) if (kd is not None or kd_est is not None) else None,
         "difficulty_kind": "vendor" if kd is not None else ("estimate" if kd_est is not None else None),
         "intent": INTENT_SCORE.get(row.get("intent") or "", 0.5),
-        "relevance": relevance(row["keyword"], core),
+        "relevance": _relevance_with_area(row, core),
         "competition": round(1 - comp / 100, 3) if comp is not None else None,
     }
 
@@ -130,16 +142,29 @@ def similarity_fn(keywords: list[str]):
 INTENT_GROUP = {"transactional": "buy", "commercial": "buy", "informational": "learn", "navigational": "nav"}
 
 
-def cluster(rows: list[dict], seed: str, serp_top: dict[str, list[str]], threshold: float = 0.55) -> tuple[list[dict], str]:
+def cluster(rows: list[dict], seed: str, serp_top: dict[str, list[str]], threshold: float = 0.5) -> tuple[list[dict], str]:
     """Groups keywords by intent group + similarity; two keywords whose top-10 results share 3+ pages always group
     (SERP overlap, only where results were collected). Returns clusters and the method description."""
-    order = sorted(range(len(rows)), key=lambda i: (-(rows[i].get("volume") or 0), len(rows[i]["keyword"])))
+    order = sorted(range(len(rows)), key=lambda i: (rows[i]["keyword"] != seed, -(rows[i].get("volume") or 0),
+                                                     len(rows[i]["keyword"])))
     kws = [r["keyword"] for r in rows]
-    sim, method = similarity_fn(kws)
+    # Compare what differs: "desert safari jaisalmer price" vs "desert safari dubai price" without the shared seed words.
+    seed_w = set(words(seed))
+    from . import relevance as _rel  # place names: one page per place, compared on what else the keyword asks
+    place_of, texts = [], []
+    for k in kws:
+        found = _rel.find_places(k) if _rel.available() else []
+        place = found[0][0] if found else ""
+        place_of.append(place)
+        drop = seed_w | {w for n, _ in found for w in n.split()} | {"in", "near", "from", "to", "at", "of", "the"}
+        texts.append(" ".join(w for w in k.split() if w not in drop) or (place or "overview"))
+    sim, method = similarity_fn(texts)
+    if texts != kws:
+        method += ", grouped by place, on the words beyond the main keyword and place"
     clusters: list[dict] = []
     for i in order:
         r = rows[i]
-        group = INTENT_GROUP.get(r.get("intent") or "", "learn")
+        group = (INTENT_GROUP.get(r.get("intent") or "", "learn"), place_of[i])
         mine = set(serp_top.get(r["keyword"]) or [])
         best, best_s = None, 0.0
         for c in clusters:
@@ -166,7 +191,14 @@ def slug(s: str) -> str:
 
 def _describe(n: int, c: dict, rows: list[dict], seed: str) -> dict:
     members = [rows[i] for i in c["members"]]
-    primary = max(members, key=lambda r: ((r.get("volume") or -1), (r.get("opportunity") or -1), -len(r["keyword"])))
+    seed_w = set(words(seed))
+    share = Counter(w for r in members for w in set(words(r["keyword"])) - seed_w)
+
+    def central(r):  # average share of the cluster's words this keyword carries (representative)
+        own = set(words(r["keyword"])) - seed_w
+        return sum(share[w] for w in own) / len(own) if own else len(members)
+    primary = next((r for r in members if r["keyword"] == seed), None) or \
+        max(members, key=lambda r: ((r.get("volume") or -1), (r.get("opportunity") or -1), central(r), -len(r["keyword"])))
     vols = [r["volume"] for r in members if r.get("volume") is not None]
     kds = [r["difficulty"] if r.get("difficulty") is not None else (r.get("difficulty_est") or {}).get("value") for r in members]
     kds = [k for k in kds if k is not None]
@@ -243,12 +275,13 @@ def ai_groups_rules(rows: list[dict]) -> dict:
     return {k: v[:60] for k, v in g.items()}
 
 
-def ai_groups_prompt(seed: str, country: str, city: str, sample: list[str]) -> str:
+def ai_groups_prompt(seed: str, country: str, city: str, sample: list[str], business: str = "") -> str:
     return (
         "You help with research for AI search (answer engines). For the topic below, write realistic prompts a person "
         "might type into each assistant, in the style each one is typically used. These are suggestions only: do not "
         "claim anyone searches them and do not give any numbers.\n"
-        f"Topic: {seed}\nCountry: {country}\nCity: {city or '-'}\n"
+        f"Topic: {seed}\nCountry of the searchers: {country}\nCity: {city or '-'}\n"
+        + (f"Business context: {business}\n" if business else "") +
         f"Real search phrases collected for this topic (for context): {', '.join(sample[:40])}\n"
         "Return JSON with exactly these keys, each a list of 6-10 strings: "
         + ", ".join(k for k, _ in AI_GROUPS) + ". Also add key \"entities\": a list of up to 15 important named entities, "
@@ -343,11 +376,16 @@ def cannibalization_pages(keywords: list[str], pages: list[dict]) -> list[dict]:
         ws = [w for w in words(k) if w not in STOP and len(w) > 2]
         if len(ws) < 2:
             continue
-        hits = [p for p in pages if all(w in (p.get("title", "") + " " + p.get("h1", "")).lower() for w in ws)]
+        hits = [p for p in pages if all(w in _title_h1(p) for w in ws)]
         if len(hits) >= 2:
             out.append({"keyword": k, "pages": [{"url": p["url"], "title": p.get("title", "")} for p in hits[:5]],
                         "source": "your site crawl (titles and H1)"})
     return out[:100]
+
+
+def _title_h1(p: dict) -> str:
+    h1 = p.get("h1") or ""
+    return ((p.get("title") or "") + " " + (" ".join(h1) if isinstance(h1, list) else h1)).lower()
 
 
 def suggest_url(keyword: str, pages: list[dict]) -> dict | None:
@@ -357,7 +395,7 @@ def suggest_url(keyword: str, pages: list[dict]) -> dict | None:
         return None
     best, best_s = None, 0.0
     for p in pages:
-        text = (p["url"] + " " + p.get("title", "") + " " + p.get("h1", "")).lower()
+        text = p["url"].lower() + " " + _title_h1(p)
         s = sum(1 for w in ws if w in text) / len(ws)
         if s > best_s:
             best, best_s = p, s

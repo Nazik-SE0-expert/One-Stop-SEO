@@ -15,17 +15,23 @@ from datetime import datetime, timezone
 import httpx
 
 from ..config import settings
-from . import connectors, keyword_free, keyword_studio, seo_provider
+from . import connectors, keyword_free, keyword_studio, relevance, seo_provider
 from .connectors import bing as _bing, google_ads as _gads, search_console as _gsc  # noqa: F401 - loads connectors.* submodules
 from .research_sources import language_code
 
 STOP = {"the", "a", "an", "and", "or", "for", "of", "in", "on", "to", "with", "best", "top", "near", "me", "how",
         "what", "is", "are", "my", "your", "vs", "do", "does", "can", "i", "you", "at", "by", "from"}
 INTENT_RX = {
-    "transactional": r"\b(buy|price|prices|pricing|cost|cheap|deal|discount|order|hire|book|booking|quote|for sale|coupon)\b",
-    "commercial": r"\b(best|top|vs|versus|review|reviews|compare|comparison|alternative|alternatives|rated)\b",
-    "navigational": r"\b(login|sign in|website|official|contact|phone number|address|hours)\b",
-    "informational": r"\b(how|what|why|when|who|where|guide|tutorial|tips|ideas|examples|meaning|definition|is it)\b",
+    "transactional": r"\b(buy|price|prices|pricing|cost|costs|rate|rates|cheap|deal|deals|discount|offer|offers|order|hire|"
+                     r"rent|rental|book|booking|reserve|reservation|quote|for sale|coupon|ticket|tickets|package|packages|"
+                     r"near me|per person|aed|usd|\$)",
+    "commercial": r"\b(best|top|vs|versus|review|reviews|compare|comparison|alternative|alternatives|rated|luxury|private|"
+                  r"premium|vip|recommended|worth it)\b",
+    "navigational": r"\b(login|sign in|website|official|contact|phone number|address|hours|reddit|tripadvisor|groupon|"
+                    r"viator|get your guide|getyourguide)\b",
+    "informational": r"\b(how|what|why|when|who|where|guide|tutorial|tips|ideas|examples|meaning|definition|is it|wear|"
+                     r"outfit|outfits|clothes|dress|look|looks|hairstyle|safe|allowed|age limit|timings?|weather|history|"
+                     r"facts|map|location|inclusions?|itinerary|duration)\b",
 }
 INTENT_WEIGHT = {"transactional": 15, "commercial": 12, "informational": 7, "navigational": 2}
 
@@ -38,7 +44,8 @@ def heuristic_intent(kw: str) -> str:
     for intent in ("transactional", "commercial", "navigational", "informational"):
         if re.search(INTENT_RX[intent], kw, re.I):
             return intent
-    return "informational" if len(kw.split()) >= 4 else "commercial"
+    # No modifier: a service or product phrase ("desert safari in dubai") is usually someone comparing options.
+    return "commercial"
 
 
 def _row_from_labs(it: dict, source: str) -> dict:
@@ -222,14 +229,14 @@ def topical_map(clusters: list[dict], rows_by_kw: dict[str, dict], seed: str) ->
     pillar = next((c for c in clusters if seed.lower() in c["keywords"]), clusters[0])
     pages = []
     for c in clusters[:40]:
-        primary = max(c["keywords"], key=lambda k: (rows_by_kw[k]["opportunity"] or -1, rows_by_kw[k]["volume"] or -1))
+        primary = c["primary_keyword"]
         secondary = [k for k in sorted(c["keywords"], key=lambda k: -(rows_by_kw[k]["volume"] or 0)) if k != primary][:6]
         pages.append({"cluster_id": c["id"], "role": "pillar" if c is pillar else "supporting",
                       "primary_keyword": primary, "secondary_keywords": secondary,
                       "page_type": PAGE_TYPE.get(c["main_intent"] or "", "guide / blog post"),
                       "total_volume": c["total_volume"], "avg_difficulty": c["avg_difficulty"],
                       "already_ranking": [k for k in c["keywords"] if rows_by_kw[k].get("position")][:5]})
-    return {"pillar": pillar["name"], "pages": pages}
+    return {"pillar": pillar["primary_keyword"], "pages": pages}
 
 
 def _free_metrics(rows: list[dict], seed: str, country: str, info: dict, n_kd: int = 8, n_trend: int = 5) -> None:
@@ -325,7 +332,8 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
 
     idea_src = ("Google Ads Keyword Planner" if use_ads else "the SEO data provider" if use_dfs
                 else ("Bing" if search_engine == "bing" else "Google") + " suggestions")
-    plan = [("ideas", f"Collecting keyword ideas from {idea_src}")]
+    plan = [("area", "Reading your website and working out your service area")] if (domain or locations) else []
+    plan.append(("ideas", f"Collecting keyword ideas from {idea_src}"))
     if use_ads:
         plan.append(("metrics", "Getting search volumes and 12-month history from Google Ads"))
     plan.append(("merge", "Merging duplicates and reading search intent"))
@@ -338,9 +346,21 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         plan.append(("ai", "Writing AI search suggestions"))
     plan.append(("clusters", "Grouping keywords into clusters and a topical map"))
     stage = _stages(plan, progress)
+    errors_early: list[str] = []
+    area_pages = list(site_pages or [])
+    site_read = {"pages": len(area_pages), "source": "your saved Website Audit" if area_pages else ""}
+    if domain or locations:
+        stage("area")
+        if domain and not area_pages and relevance.available():
+            area_pages, err = relevance.read_site(domain)
+            site_read = {"pages": len(area_pages), "source": "a short read of your website" if area_pages else ""}
+            if err:
+                errors_early.append(f"Reading {clean_domain(domain)} for your service area: {err}")
+    area = relevance.service_area(locations, area_pages, country) if relevance.available() else \
+        {"source": "", "places": [], "countries": [], "admins": [], "audience_country": country, "notes": []}
     stage("ideas")
 
-    errors, counts, notes = [], {}, []
+    errors, counts, notes = list(errors_early), {}, []
     free_info: dict = {}
     sources_used: list[dict] = []
     rows: list[dict] = []
@@ -367,10 +387,11 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
             sources_used.append({"name": "Google Ads Keyword Planner", "status": "error", "error": str(e)[:300]})
     if not use_dfs:
         if search_engine == "bing":
-            free = keyword_free.expand(seed, country, language, suggest=keyword_free.bing_autocomplete)
+            free = keyword_free.expand(seed, country, language, suggest=keyword_free.bing_autocomplete,
+                                       extra=relevance.expansion_queries(seed, area))
             label = "Bing Autocomplete"
         else:
-            free = keyword_free.expand(seed, country, language)
+            free = keyword_free.expand(seed, country, language, extra=relevance.expansion_queries(seed, area))
             label = "Google Autocomplete"
         free_info["autocomplete"] = {k: free[k] for k in ("queries", "failed", "errors", "fetched_at")}
         free_info["autocomplete"]["engine"] = label
@@ -379,7 +400,7 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         if free["rows"] and mode != "provider":
             mode = "free_sources"
         rows += [{**r, **EMPTY, "trend": [], "source": r["source"].replace("Google Autocomplete", label)}
-                 for r in free["rows"][:limit]]
+                 for r in free["rows"]]  # the limit is applied after relevance sorting
         rows += [{"keyword": k, **EMPTY, "trend": [], "source": "local pattern"} for k in local_variants(seed, locations)]
         rows.append({"keyword": seed, **EMPTY, "trend": [], "source": "seed"})
         if not use_ads and not rows and settings.llm_enabled:
@@ -407,6 +428,18 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
             m["trend"] = r["trend"]
         for mk, mv in (r.get("meta") or {}).items():
             m["meta"].setdefault(mk, mv)
+
+    # Keep the research on the user's service area and business (see services/relevance.py)
+    kept, excluded, rel_counts = relevance.sort_keywords(list(merged.values()), seed, area, business_terms or [],
+                                                         area_pages)
+    rank = {"in_area": 0, "none": 1, "unknown_area": 1, "nearby": 2}
+    kept.sort(key=lambda r: (r["keyword"] != seed, r.get("volume") is None, rank.get(r["location"]["status"], 3)))
+    if len(kept) > limit:
+        for r in kept[limit:]:
+            excluded.append({"keyword": r["keyword"], "reason": f"Over the {depth} depth limit ({limit} keywords)",
+                             "kind": "limit", "places": r["location"]["places"]})
+        kept = kept[:limit]
+    merged = {r["keyword"]: r for r in kept}
 
     if use_ads:  # volumes for the phrases that came from Autocomplete / patterns
         stage("metrics")
@@ -521,7 +554,8 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         r["long_tail"] = r["words"] >= 4
         r["low_competition"] = (r["difficulty"] is not None and r["difficulty"] < 30) or \
             (str(r["competition"]).upper() == "LOW")
-        r["local"] = "near me" in k or any(c in k for c in city_words)
+        r["local"] = "near me" in k or any(c in k for c in city_words) or \
+            (r.get("location") or {}).get("status") in ("in_area", "nearby")
         r["question"] = bool(re.match(r"^(how|what|why|when|who|where|which|can|is|are|do|does|should)\b", k))
         r["trend_change"] = trend_change(r["trend"])
         r["type"] = keyword_studio.keyword_type(r, city_words, brand)
@@ -544,7 +578,13 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
                  "related_topics": [], "groups": [{"key": k, "label": l} for k, l in keyword_studio.AI_GROUPS]}
     if use_ai:
         stage("ai")
-        prompt = keyword_studio.ai_groups_prompt(seed, country, city, [r["keyword"] for r in rows_list])
+        biz = ""
+        if area["places"]:
+            biz = (f"The business serves: {', '.join(p['label'] for p in area['places'][:6])} ({area['source']}). "
+                   f"Searchers are in {country}. Write prompts about this business's area only, not other places.")
+        if area_pages:
+            biz += " Website: " + "; ".join(filter(None, [area_pages[0].get("title"), " ".join(area_pages[0].get("h1") or [])]))[:300]
+        prompt = keyword_studio.ai_groups_prompt(seed, country, city, [r["keyword"] for r in rows_list], biz)
         try:
             if gemini_api.available(org_id):
                 out = gemini_api.generate_json(org_id, prompt)
@@ -593,6 +633,7 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         "long_tail": sum(r["long_tail"] for r in rows_list), "low_competition": sum(r["low_competition"] for r in rows_list),
         "local": sum(r["local"] for r in rows_list), "questions": sum(r["question"] for r in rows_list),
         "ranking": sum(1 for r in rows_list if r["position"]), "clusters": len(clusters),
+        "hidden": len(excluded),
     }
     serp_titles = [t["title"] for r in rows_list for t in (r.get("difficulty_est") or {}).get("top") or []]
     ai_search["related_topics_found"] = keyword_studio.related_topics(rows_list, seed, serp_titles)
@@ -610,6 +651,10 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         "rows": sorted(rows_list, key=lambda r: (-(r["opportunity"] or -1), -(r["volume"] or -1))),
         "clusters": clusters, "cluster_method": cluster_method, "topical_map": tmap, "ai_search": ai_search,
         "cannibalization": cannibal,
+        "relevance": {"area": area, "site_read": site_read, "counts": rel_counts,
+                      "excluded": excluded[:600], "excluded_total": len(excluded),
+                      "method": "Places recognised with GeoNames names (cities over 15,000 people, regions, countries); "
+                                "off-topic rules for downloads, games, jobs, captions, news and other languages"},
         "content_gaps": [{"keyword": r["keyword"], "volume": r["volume"], "difficulty": r["difficulty"],
                           "intent": r["intent"], "opportunity": r["opportunity"]} for r in gaps],
         "striking_distance": [{"keyword": r["keyword"], "position": r["position"], "url": r["ranking_url"],

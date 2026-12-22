@@ -57,7 +57,7 @@ export function WorkingStage({ title, subject, steps, now, startedAt, onHide, hi
         @keyframes ws-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
         @media (prefers-reduced-motion: reduce){.ws-orb,.ws-shine,.ws-spin,.ws-ping,.ws-step{animation:none}.ws-dots::after{content:"..."}}
       `}</style>
-      <div className="pointer-events-none absolute inset-0">
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <div className="ws-orb absolute -left-24 -top-24 h-72 w-72 rounded-full bg-sky-600/25 blur-3xl" />
         <div className="ws-orb ws-orb-2 absolute -right-20 top-10 h-80 w-80 rounded-full bg-fuchsia-600/20 blur-3xl" />
         <div className="ws-orb absolute bottom-0 left-1/3 h-64 w-64 rounded-full bg-violet-600/20 blur-3xl" />

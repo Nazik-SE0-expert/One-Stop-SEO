@@ -17,6 +17,7 @@ export type KwRow = {
   meta?: Record<string, Meta>; type?: string; cpc_low?: number | null; cpc_high?: number | null; ad_competition_index?: number | null;
   trend_months?: string[]; factors?: Factors; opportunity_missing?: string[]; opportunity_band?: "high" | "medium" | "low" | null;
   gsc?: { clicks: number; impressions: number; ctr: number; position: number }; bing?: { clicks: number; impressions: number; position: number | null };
+  location?: { status: "in_area" | "nearby" | "none" | "unknown_area"; places: string[] };
   serp_features?: string[] | null; suggested_url?: { url: string; title: string; match: number } | null;
 };
 
@@ -58,6 +59,15 @@ export type Explorer = {
   overview?: Overview; ai_search?: AiSearch; cluster_method?: string;
   cannibalization?: { keyword: string; pages: { url: string; clicks?: number; impressions?: number; position?: number; title?: string }[]; source: string }[];
   opportunity_weights?: Weights;
+  relevance?: Relevance;
+};
+
+export type Relevance = {
+  area: { source: string; places: { name: string; label: string }[]; countries: string[]; audience_country: string; notes: string[] };
+  site_read: { pages: number; source: string };
+  counts: Record<string, number>;
+  excluded: { keyword: string; reason: string; kind: "off_topic" | "other_location" | "limit"; places: string[] }[];
+  excluded_total: number; method: string;
 };
 
 export type Weights = { volume: number; difficulty: number; intent: number; relevance: number; competition: number };

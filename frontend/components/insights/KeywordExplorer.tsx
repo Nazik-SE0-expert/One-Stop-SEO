@@ -14,6 +14,7 @@ import Overview from "../keywords/Overview";
 import ResearchTools, { Tool } from "../keywords/ResearchTools";
 import SearchForm, { Sources } from "../keywords/SearchForm";
 import { KeywordList } from "../keywords/legacy";
+import RelevancePanel from "../keywords/Relevance";
 import { DEFAULT_WEIGHTS, Explorer, Weights } from "../keywords/types";
 import { SavedApi, useSaved } from "../keywords/useSaved";
 
@@ -80,6 +81,7 @@ function Studio({ r, list, onOpen, saved, project, sources }: { r: AgentResult<E
         <details className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <summary className="cursor-pointer">{o.errors.length ? `${o.errors.length} data source problem${o.errors.length > 1 ? "s" : ""}: some figures are unavailable` : "Notes about this research"}</summary>
           <ul className="mt-1 list-disc pl-5">{[...o.errors, ...(o.notes ?? [])].map((e, i) => <li key={i}>{e}</li>)}</ul></details>)}
+      {o.relevance && <RelevancePanel rel={o.relevance} seed={o.seed} onChangeSearch={() => window.scrollTo({ top: 0, behavior: "smooth" })} />}
       {o.mode !== "provider" && (
         <p className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">
           <b className="text-slate-900">Search volume, CPC and competition are unavailable</b> in this run: no keyword data source was connected. Keyword ideas are real search suggestions; difficulty is our estimate from live results (marked <i>est.</i>).
