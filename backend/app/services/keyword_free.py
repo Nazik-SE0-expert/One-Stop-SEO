@@ -73,6 +73,19 @@ def expand(seed: str, country: str, language: str, workers: int = 6, suggest=Non
     return {"rows": rows, "queries": len(qs), "failed": len(errors), "errors": errors[:10], "fetched_at": _now()}
 
 
+def bing_autocomplete(query: str, country: str, language: str) -> list[str]:
+    """Bing's public OpenSearch suggestion endpoint (no key; unofficial, may rate-limit). Same role as Google
+    Autocomplete for research aimed at Bing."""
+    from .connectors import country as _country
+    c = _country(country)
+    market = f"{research_sources.language_code(language)}-{c[0] if c else 'US'}"
+    r = httpx.get("https://api.bing.com/osjson.aspx", params={"query": query, "market": market}, timeout=15,
+                  headers={"User-Agent": "OneStopSEO-Bot/0.1 (+academic project)"})
+    r.raise_for_status()
+    data = r.json()
+    return [s.strip().lower() for s in (data[1] if isinstance(data, list) and len(data) > 1 else []) if isinstance(s, str)]
+
+
 def _domain(url: str) -> str:
     host = re.sub(r"^https?://", "", url or "").split("/")[0].lower()
     return host.removeprefix("www.")
@@ -97,6 +110,7 @@ def serp_difficulty(keyword: str, country: str, serp=None) -> dict:
     n = len(top)
     value = round(100 * (0.5 * len(strong) / n + 0.3 * len(exact) / n + 0.2 * len(home) / n))
     return {"value": value, "label": "estimated",
+            "top": [{"url": r["url"], "domain": r.get("domain") or _domain(r["url"]), "title": r.get("title") or ""} for r in top],
             "evidence": {"results": n, "strong_sites": strong, "exact_match_titles": len(exact), "home_pages": len(home),
                          "source": rec.get("provider", "DuckDuckGo"), "fetched_at": _now()},
             "method": "50% share of very strong sites + 30% titles containing every keyword word + 20% home pages, "

@@ -50,11 +50,12 @@ def test_every_project_route_hides_foreign_data(client):
         camp_id, msg_id = camp.id, msg.id
     ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
            "lead_id": lead, "n": 0, "item_id": 1, "result_id": result_id,
-           "audit_id": audit_id, "section": "pagespeed", "cid": camp_id, "mid": msg_id, "action": "approve"}
+           "audit_id": audit_id, "section": "pagespeed", "cid": camp_id, "mid": msg_id, "action": "approve",
+           "list_id": 1}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)
-        if not params or path.startswith("/api/orgs"):
+        if not params or path.startswith(("/api/orgs", "/api/connections")):  # act on the caller's own workspace
             continue
         if not set(params) <= set(ids):
             raise AssertionError(f"New id parameter in {path}: add it to this test")
@@ -137,7 +138,7 @@ def test_migration_moves_old_projects_into_personal_orgs(tmp_path):
         c.execute(text("INSERT INTO projects (id, user_id, project_name) VALUES (7, 1, 'Legacy')"))
     from app.db import Base
     Base.metadata.create_all(bind=eng)  # what startup does: new tables only
-    assert run_migrations(eng) == [1, 2, 3, 4]
+    assert run_migrations(eng) == [1, 2, 3, 4, 5]
     assert run_migrations(eng) == []  # idempotent
     with eng.begin() as c:
         org_id = c.execute(text("SELECT org_id FROM projects WHERE id = 7")).scalar()

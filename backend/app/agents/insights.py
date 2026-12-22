@@ -27,10 +27,14 @@ class KeywordExplorerAgent(Agent):
         seed = (i.get("seed") or i.get("seed_keyword") or p.main_keyword or "").strip()
         if not seed:
             raise AgentSkipped("No seed keyword given and the project has no main keyword.")
+        from ..routers.keyword_studio import site_pages
         out = keyword_explorer.explore(seed, i.get("country") or p.target_country or "United States",
                                        i.get("language") or "English", _list(i.get("locations")),
                                        i.get("domain") if "domain" in i else p.website_url,
-                                       limit=int(i.get("limit") or 300), progress=_live(ctx))
+                                       limit=int(i.get("limit") or 0), progress=_live(ctx), org_id=p.org_id,
+                                       search_engine=i.get("search_engine") or "google", device=i.get("device") or "all",
+                                       depth=i.get("depth") or "standard", business_terms=_list(i.get("business_terms")),
+                                       site_pages=site_pages(ctx.db, p.id))
         label = "provider" if out["mode"] == "provider" else ("ai" if out["mode"] == "ai_ideas" else "heuristic")
         r = ctx.save_result("keyword_explorer", label, out, source=out.get("provider") or "no provider")
         return {"result_id": r.id, "mode": out["mode"], **{k: out["summary"].get(k) for k in ("keywords", "clusters", "with_metrics")}}

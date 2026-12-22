@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import CrawledPage, SavedKeyword, User
+from ..models import CrawledPage, KeywordList, SavedKeyword, User
 from ..security import get_current_user, get_owned_project
 
 router = APIRouter(prefix="/api", tags=["keyword-lists"])
@@ -18,30 +18,57 @@ class SavedIn(BaseModel):
     difficulty: float | None = None
     intent: str | None = Field(default="", max_length=40)
     opportunity: float | None = None
+    cpc: float | None = None
+    role: str | None = Field(default="", max_length=20)
+    note: str | None = Field(default="", max_length=500)
+    meta: dict | None = None  # where the numbers came from (source, verified, collected_at, country, language)
 
 
 class SavedPatch(BaseModel):
     target_url: str | None = Field(default=None, max_length=1000)
     note: str | None = Field(default=None, max_length=500)
+    role: str | None = Field(default=None, max_length=20)
+    list_id: int | None = None
+    move: bool = False  # True: list_id is applied (None = the default list)
+
+
+ROLES = {"", "primary", "secondary"}
 
 
 def _out(k: SavedKeyword) -> dict:
     return {"id": k.id, "keyword": k.phrase, "volume": k.volume, "difficulty": k.difficulty, "intent": k.intent,
-            "opportunity": k.opportunity, "target_url": k.target_url, "note": k.note, "added_at": k.added_at}
+            "opportunity": k.opportunity, "target_url": k.target_url, "note": k.note, "added_at": k.added_at,
+            "list_id": k.list_id, "role": k.role or "", "cpc": k.cpc, "meta": k.meta}
+
+
+def _check_list(db: Session, project_id: int, list_id: int | None) -> None:
+    if list_id is not None:
+        lst = db.get(KeywordList, list_id)
+        if not lst or lst.project_id != project_id:
+            raise HTTPException(404, "List not found")
+
+
+def _in_list(project_id: int, list_id: int | None):
+    q = select(SavedKeyword).where(SavedKeyword.project_id == project_id)
+    return q.where(SavedKeyword.list_id.is_(None) if list_id is None else SavedKeyword.list_id == list_id)
 
 
 @router.get("/projects/{project_id}/saved-keywords")
-def list_saved(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def list_saved(project_id: int, list_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Keywords of one list (no list_id: the default "Saved keywords" list)."""
     get_owned_project(project_id, user, db)
-    rows = db.scalars(select(SavedKeyword).where(SavedKeyword.project_id == project_id).order_by(SavedKeyword.id)).all()
+    _check_list(db, project_id, list_id)
+    rows = db.scalars(_in_list(project_id, list_id).order_by(SavedKeyword.id)).all()
     return [_out(k) for k in rows]
 
 
 @router.post("/projects/{project_id}/saved-keywords")
-def add_saved(project_id: int, items: list[SavedIn], user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Add keywords (already-saved ones are skipped). Returns the whole list."""
+def add_saved(project_id: int, items: list[SavedIn], list_id: int | None = None, user: User = Depends(get_current_user),
+              db: Session = Depends(get_db)):
+    """Add keywords to a list (already-saved ones are skipped). Returns the whole list."""
     get_owned_project(project_id, user, db)
-    have = {k.phrase.lower() for k in db.scalars(select(SavedKeyword).where(SavedKeyword.project_id == project_id))}
+    _check_list(db, project_id, list_id)
+    have = {k.phrase.lower() for k in db.scalars(_in_list(project_id, list_id))}
     if len(have) + len(items) > MAX_SAVED:
         raise HTTPException(400, f"A list holds at most {MAX_SAVED} keywords.")
     for it in items:
@@ -49,9 +76,11 @@ def add_saved(project_id: int, items: list[SavedIn], user: User = Depends(get_cu
         if phrase and phrase.lower() not in have:
             have.add(phrase.lower())
             db.add(SavedKeyword(project_id=project_id, phrase=phrase, volume=it.volume, difficulty=it.difficulty,
-                                intent=it.intent or "", opportunity=it.opportunity))
+                                intent=it.intent or "", opportunity=it.opportunity, cpc=it.cpc, list_id=list_id,
+                                role=(it.role or "") if (it.role or "") in ROLES else "", note=(it.note or "").strip(),
+                                meta=it.meta))
     db.commit()
-    return list_saved(project_id, user, db)
+    return list_saved(project_id, list_id, user, db)
 
 
 def _item(db: Session, project_id: int, item_id: int) -> SavedKeyword:
@@ -71,6 +100,13 @@ def map_saved(project_id: int, item_id: int, body: SavedPatch, user: User = Depe
         k.target_url = body.target_url.strip()
     if body.note is not None:
         k.note = body.note.strip()
+    if body.role is not None:
+        if body.role not in ROLES:
+            raise HTTPException(400, "Role must be primary, secondary or empty")
+        k.role = body.role
+    if body.move:
+        _check_list(db, project_id, body.list_id)
+        k.list_id = body.list_id
     db.commit()
     return _out(k)
 
@@ -84,9 +120,10 @@ def remove_saved(project_id: int, item_id: int, user: User = Depends(get_current
 
 
 @router.delete("/projects/{project_id}/saved-keywords")
-def clear_saved(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def clear_saved(project_id: int, list_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     get_owned_project(project_id, user, db)
-    for k in db.scalars(select(SavedKeyword).where(SavedKeyword.project_id == project_id)).all():
+    _check_list(db, project_id, list_id)
+    for k in db.scalars(_in_list(project_id, list_id)).all():
         db.delete(k)
     db.commit()
     return {"ok": True}

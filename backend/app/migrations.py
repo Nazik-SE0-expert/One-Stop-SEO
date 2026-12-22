@@ -46,11 +46,18 @@ def _m4_client_hunter_lead_columns(engine: Engine, db: Session) -> None:
         _add_column(engine, "leads", col, ddl)
 
 
+def _m5_saved_keyword_columns(engine: Engine, db: Session) -> None:
+    for col, ddl in [("list_id", "INTEGER REFERENCES keyword_lists(id)"), ("role", "VARCHAR(20) DEFAULT ''"),
+                     ("cpc", "FLOAT"), ("meta", "JSON")]:
+        _add_column(engine, "saved_keywords", col, ddl)
+
+
 MIGRATIONS = [
     (1, "projects.org_id column", _m1_project_org_column),
     (2, "personal organisation per user + project back-fill", _m2_personal_orgs),
     (3, "tasks.title / kept / progress (Research Library, checkpoints)", _m3_task_library_columns),
     (4, "leads: Client Hunter columns (map facts, lead score, WhatsApp opt-in)", _m4_client_hunter_lead_columns),
+    (5, "saved_keywords: list, role, CPC, data provenance (Keyword Research v2)", _m5_saved_keyword_columns),
 ]
 
 

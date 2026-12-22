@@ -159,6 +159,74 @@ class SavedKeyword(Base):
     target_url: Mapped[str] = mapped_column(String(1000), default="")
     note: Mapped[str] = mapped_column(String(500), default="")
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    # Keyword Research v2: named list (None = the default list), primary/secondary role, CPC and where the numbers came from
+    list_id: Mapped[int | None] = mapped_column(ForeignKey("keyword_lists.id"), nullable=True, index=True)
+    role: Mapped[str] = mapped_column(String(20), default="")
+    cpc: Mapped[float | None] = mapped_column(Float, nullable=True)
+    meta: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+
+class KeywordList(Base):
+    """A named keyword list of a project (Keyword Research > Lists)."""
+    __tablename__ = "keyword_lists"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class KeywordClusterSet(Base):
+    """The user's own edits of the clusters of one keyword research run (merge, split, rename, move)."""
+    __tablename__ = "keyword_cluster_sets"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    result_id: Mapped[int] = mapped_column(ForeignKey("agent_results.id"), index=True, unique=True)
+    clusters: Mapped[list] = mapped_column(JSON, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ApiCredential(Base):
+    """Credentials of one external data API for one workspace. `data_enc` is Fernet-encrypted JSON and is never
+    returned by the API; only which fields are set is shown."""
+    __tablename__ = "api_credentials"
+    __table_args__ = (UniqueConstraint("org_id", "provider"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int] = mapped_column(ForeignKey("organizations.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    data_enc: Mapped[str] = mapped_column(Text, default="")
+    account: Mapped[str] = mapped_column(String(300), default="")  # e.g. the Google account e-mail after OAuth
+    last_test_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_test_ok: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ApiUsage(Base):
+    """Calls made to an external API per workspace and day (usage tracking for free quotas)."""
+    __tablename__ = "api_usage"
+    __table_args__ = (UniqueConstraint("org_id", "provider", "day"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    day: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD (UTC)
+    calls: Mapped[int] = mapped_column(Integer, default=0)
+    cached: Mapped[int] = mapped_column(Integer, default=0)
+    errors: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ApiCache(Base):
+    """Cached external API responses (keyed by provider + request hash), so repeat research costs no quota."""
+    __tablename__ = "api_cache"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    org_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    provider: Mapped[str] = mapped_column(String(40))
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class Competitor(Base):

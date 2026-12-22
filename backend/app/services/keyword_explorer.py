@@ -15,7 +15,8 @@ from datetime import datetime, timezone
 import httpx
 
 from ..config import settings
-from . import keyword_free, seo_provider
+from . import connectors, keyword_free, keyword_studio, seo_provider
+from .connectors import bing as _bing, google_ads as _gads, search_console as _gsc  # noqa: F401 - loads connectors.* submodules
 from .research_sources import language_code
 
 STOP = {"the", "a", "an", "and", "or", "for", "of", "in", "on", "to", "with", "best", "top", "near", "me", "how",
@@ -234,13 +235,17 @@ def topical_map(clusters: list[dict], rows_by_kw: dict[str, dict], seed: str) ->
 def _free_metrics(rows: list[dict], seed: str, country: str, info: dict, n_kd: int = 8, n_trend: int = 5) -> None:
     """Without a paid provider: estimated difficulty from the live free SERP for the seed and the shortest
     suggestions, and Google Trends interest for the top few. Every value keeps its own label."""
-    picked = sorted(rows, key=lambda r: (r["keyword"] != seed, len(r["keyword"].split()), r["keyword"]))
+    picked = sorted(rows, key=lambda r: (r["keyword"] != seed, -(r.get("volume") or 0), len(r["keyword"].split()), r["keyword"]))
     kd = {}
     with ThreadPoolExecutor(4) as pool:
         for r, est in zip(picked[:n_kd], pool.map(lambda r: keyword_free.serp_difficulty(r["keyword"], country),
                                                     picked[:n_kd])):
             r["difficulty_est"] = est
             kd[r["keyword"]] = est.get("value")
+            if est.get("value") is not None:
+                r.setdefault("meta", {})["difficulty"] = connectors.meta(
+                    f"Estimate from live search results ({(est.get('evidence') or {}).get('source', 'DuckDuckGo')})",
+                    "difficulty", False, country, "", (est.get("evidence") or {}).get("fetched_at"), est.get("method", ""))
     info["difficulty_estimates"] = {"keywords": kd, "label": "estimated", "source": "live free SERP (DuckDuckGo)"}
     from .local_keywords import COUNTRY_CC  # local import: local_keywords imports this module
     cc = COUNTRY_CC.get((country or "").strip().lower(), "")
@@ -248,8 +253,11 @@ def _free_metrics(rows: list[dict], seed: str, country: str, info: dict, n_kd: i
     info["trends"] = {k: v for k, v in tr.items() if k != "series"}
     for r in picked[:n_trend]:
         series = tr.get("series", {}).get(r["keyword"])
-        if series:
+        if series and not r.get("trend"):
             r["trend"], r["trend_label"] = series, "Google Trends (relative 0-100)"
+            r.setdefault("meta", {})["trend"] = connectors.meta(
+                "Google Trends (public website data)", "relative_interest", True, country, "",
+                tr.get("fetched_at"), "Relative interest 0-100 among the compared keywords. Not search volume.")
 
 
 def _stages(plan: list[tuple[str, str]], progress):
@@ -265,76 +273,250 @@ def _stages(plan: list[tuple[str, str]], progress):
     return stage
 
 
+DEPTH = {"quick": (100, 5), "standard": (300, 8), "deep": (800, 15)}
+EMPTY = {"volume": None, "cpc": None, "competition": None, "difficulty": None, "intent": None, "intent_label": None, "trend": []}
+COPY_FIELDS = ("volume", "cpc", "competition", "difficulty", "intent", "intent_label", "trend_months", "cpc_low", "cpc_high",
+               "ad_competition_index")
+
+
+def _ads_row(r: dict) -> dict:
+    """Google Ads metrics -> explorer row. Ad competition goes to `competition` (never to difficulty)."""
+    return {"keyword": r["keyword"], "volume": r["volume"], "cpc": None, "cpc_low": r["bid_low"], "cpc_high": r["bid_high"],
+            "competition": r["ad_competition"], "ad_competition_index": r["ad_competition_index"], "difficulty": None,
+            "intent": None, "intent_label": None, "trend": r["trend"], "trend_months": r["trend_months"],
+            "meta": dict(r["meta"]), "source": "Google Ads"}
+
+
+def _provider_meta(row: dict, country: str, language: str) -> None:
+    m = row.setdefault("meta", {})
+    when = connectors.now_iso()
+    if row.get("volume") is not None:
+        m.setdefault("volume", connectors.meta("DataForSEO (Google Ads data)", "search_volume", True, country, language, when))
+    if row.get("cpc") is not None:
+        m.setdefault("cpc", connectors.meta("DataForSEO (Google Ads data)", "cpc", True, country, language, when))
+    if row.get("difficulty") is not None:
+        m.setdefault("difficulty", connectors.meta("DataForSEO keyword difficulty", "difficulty", False, country, language, when,
+                                                   "The provider's own difficulty model: an estimate."))
+    if row.get("trend"):
+        m.setdefault("trend", connectors.meta("DataForSEO (Google Ads data)", "monthly_searches", True, country, language, when))
+
+
 def explore(seed: str, country: str, language: str, locations: list[str], domain: str = "",
-            limit: int = 300, progress=None) -> dict:
-    """progress(key, plan) is called as each real stage starts; plan lists only the stages this run will do."""
+            limit: int = 300, progress=None, *, org_id: int | None = None, search_engine: str = "google",
+            device: str = "all", depth: str = "standard", business_terms: list[str] | None = None,
+            site_pages: list[dict] | None = None) -> dict:
+    """progress(key, plan) is called as each real stage starts; plan lists only the stages this run will do.
+
+    Data sources, best first: Google Ads Keyword Planner (workspace connected) -> DataForSEO (configured) -> free
+    sources (Google or Bing Autocomplete). Search Console / Bing Webmaster add the site's own real queries and
+    positions. Every metric carries row["meta"][metric] = {source, type, verified, collected_at, country, language}."""
     seed = " ".join(seed.lower().split())
-    plan = [("ideas", "Collecting keyword ideas" + (" from the SEO data provider" if settings.seo_provider_enabled
-                                                   else " from Google suggestions" + (" and AI" if settings.llm_enabled else ""))),
-            ("merge", "Merging duplicates and reading search intent")]
-    if domain and settings.seo_provider_enabled:
-        plan.append(("rankings", f"Checking where {clean_domain(domain) or domain} ranks"))
-    if not settings.seo_provider_enabled:
-        plan.append(("estimates", "Estimating difficulty and trends from free sources"))
+    search_engine = search_engine if search_engine in ("google", "bing") else "google"
+    depth = depth if depth in DEPTH else "standard"
+    limit = min(limit, DEPTH[depth][0]) if limit else DEPTH[depth][0]
+    n_kd = DEPTH[depth][1]
+    use_ads = connectors.configured(org_id, "google_ads")
+    use_dfs = settings.seo_provider_enabled
+    use_gsc = bool(domain) and connectors.configured(org_id, "search_console")
+    use_bing = bool(domain) and search_engine == "bing" and connectors.configured(org_id, "bing")
+    from .connectors import gemini as gemini_api
+    use_ai = gemini_api.available(org_id) or settings.llm_enabled
+    city = locations[0] if locations else ""
+
+    idea_src = ("Google Ads Keyword Planner" if use_ads else "the SEO data provider" if use_dfs
+                else ("Bing" if search_engine == "bing" else "Google") + " suggestions")
+    plan = [("ideas", f"Collecting keyword ideas from {idea_src}")]
+    if use_ads:
+        plan.append(("metrics", "Getting search volumes and 12-month history from Google Ads"))
+    plan.append(("merge", "Merging duplicates and reading search intent"))
+    if domain and (use_dfs or use_gsc or use_bing):
+        plan.append(("rankings", f"Checking where {clean_domain(domain) or domain} ranks"
+                     + (" (Search Console)" if use_gsc else "") + (" (Bing Webmaster)" if use_bing else "")))
+    if not use_dfs:
+        plan.append(("estimates", "Estimating difficulty and trends from live search results"))
+    if use_ai:
+        plan.append(("ai", "Writing AI search suggestions"))
     plan.append(("clusters", "Grouping keywords into clusters and a topical map"))
     stage = _stages(plan, progress)
     stage("ideas")
-    errors, counts, mode = [], {}, "provider"
+
+    errors, counts, notes = [], {}, []
     free_info: dict = {}
+    sources_used: list[dict] = []
     rows: list[dict] = []
-    if settings.seo_provider_enabled:
-        rows, errors, counts = provider_keywords(seed, country, language, locations, limit)
-    else:
-        mode = "no_provider"
-        if settings.llm_enabled:
+    mode = "no_provider"
+
+    if use_dfs:
+        mode = "provider"
+        rows, errs, counts = provider_keywords(seed, country, language, locations, limit)
+        errors += errs
+        sources_used.append({"name": "DataForSEO", "status": "error" if errs and not rows else "ok", "rows": len(rows)})
+        for r in rows:
+            _provider_meta(r, country, language)
+    if use_ads:
+        try:
+            res = connectors.google_ads.keyword_ideas(org_id, [seed] + local_variants(seed, locations)[:3], country,
+                                                      language, url=domain if domain else "", city=city, limit=limit)
+            rows += [_ads_row(r) for r in res["rows"]]
+            notes += res["notes"]
+            mode = "provider"
+            sources_used.append({"name": "Google Ads Keyword Planner", "status": "ok", "rows": len(res["rows"]),
+                                 "targeting": res["targeting"]})
+        except (connectors.NotConnected, connectors.ApiError) as e:
+            errors.append(f"Google Ads: {e}")
+            sources_used.append({"name": "Google Ads Keyword Planner", "status": "error", "error": str(e)[:300]})
+    if not use_dfs:
+        if search_engine == "bing":
+            free = keyword_free.expand(seed, country, language, suggest=keyword_free.bing_autocomplete)
+            label = "Bing Autocomplete"
+        else:
+            free = keyword_free.expand(seed, country, language)
+            label = "Google Autocomplete"
+        free_info["autocomplete"] = {k: free[k] for k in ("queries", "failed", "errors", "fetched_at")}
+        free_info["autocomplete"]["engine"] = label
+        sources_used.append({"name": label, "status": "ok" if free["rows"] else "error", "rows": len(free["rows"]),
+                             "error": "; ".join(free["errors"][:2])})
+        if free["rows"] and mode != "provider":
+            mode = "free_sources"
+        rows += [{**r, **EMPTY, "trend": [], "source": r["source"].replace("Google Autocomplete", label)}
+                 for r in free["rows"][:limit]]
+        rows += [{"keyword": k, **EMPTY, "trend": [], "source": "local pattern"} for k in local_variants(seed, locations)]
+        rows.append({"keyword": seed, **EMPTY, "trend": [], "source": "seed"})
+        if not use_ads and not rows and settings.llm_enabled:
             try:
                 rows = ai_ideas(seed, country, locations)
                 mode = "ai_ideas"
-            except Exception as e:  # noqa: BLE001 - recorded, page still shows local variants
+            except Exception as e:  # noqa: BLE001 - recorded
                 errors.append(f"AI ideas: {e}")
-        rows += [{"keyword": k, "volume": None, "cpc": None, "competition": None, "difficulty": None, "intent": None,
-                  "intent_label": None, "trend": [], "source": "local pattern"} for k in local_variants(seed, locations)]
-        rows.append({"keyword": seed, "volume": None, "cpc": None, "competition": None, "difficulty": None,
-                     "intent": None, "intent_label": None, "trend": [], "source": "seed"})
-        free = keyword_free.expand(seed, country, language)
-        free_info["autocomplete"] = {k: free[k] for k in ("queries", "failed", "errors", "fetched_at")}
-        if free["rows"]:
-            mode = "free_sources"
-        rows += [{**r, "volume": None, "cpc": None, "competition": None, "difficulty": None, "intent": None,
-                  "intent_label": None, "trend": []} for r in free["rows"][:limit]]
 
-    # merge duplicates, keeping provider metrics over empty ones
-    stage("merge")
+    # merge duplicates, keeping real metrics over empty ones
     merged: dict[str, dict] = {}
     for r in rows:
         k = r["keyword"]
         if not k:
             continue
         if k not in merged:
-            merged[k] = {**r, "sources": [r["source"]]}
+            merged[k] = {**r, "sources": [r["source"]], "meta": dict(r.get("meta") or {})}
             continue
         m = merged[k]
         m["sources"] = sorted(set(m["sources"] + [r["source"]]))
-        for f in ("volume", "cpc", "competition", "difficulty", "intent", "intent_label"):
+        for f in COPY_FIELDS:
             if m.get(f) is None and r.get(f) is not None:
                 m[f] = r[f]
         if not m["trend"] and r["trend"]:
             m["trend"] = r["trend"]
+        for mk, mv in (r.get("meta") or {}).items():
+            m["meta"].setdefault(mk, mv)
 
-    positions = {}
-    if domain and settings.seo_provider_enabled:
+    if use_ads:  # volumes for the phrases that came from Autocomplete / patterns
+        stage("metrics")
+        missing = [k for k, r in merged.items() if r.get("volume") is None][:1000]
+        if missing:
+            try:
+                hist = connectors.google_ads.historical_metrics(org_id, missing, country, language)
+                for k, mrow in hist["rows"].items():
+                    if k in merged and merged[k].get("volume") is None:
+                        a = _ads_row({"keyword": k, **mrow})
+                        for f in COPY_FIELDS + ("trend",):
+                            if a.get(f) is not None and a.get(f) != []:
+                                merged[k][f] = a[f]
+                        merged[k]["meta"].update(a["meta"])
+                        merged[k]["sources"] = sorted(set(merged[k]["sources"] + ["Google Ads"]))
+                counts["google_ads_metrics"] = len(hist["rows"])
+            except (connectors.NotConnected, connectors.ApiError) as e:
+                errors.append(f"Google Ads metrics: {e}")
+    stage("merge")
+
+    positions: dict[str, dict] = {}
+    gsc_info: dict | None = None
+    cannibal: list[dict] = []
+    bing_info: dict | None = None
+    if domain and (use_dfs or use_gsc or use_bing):
         stage("rankings")
+    if domain and use_dfs:
         try:
             positions = ranked_positions(domain, country, language)
         except (httpx.HTTPError, RuntimeError) as e:
             errors.append(f"ranked keywords for {domain}: {e}")
+    if use_gsc:
+        try:
+            site = connectors.search_console.property_for(org_id, domain)
+            if not site:
+                errors.append(f"Search Console: {clean_domain(domain)} is not a verified property of the connected Google account.")
+            else:
+                q = connectors.search_console.query(org_id, site, dimensions=["query"], country_name=country,
+                                                    device=device if device != "all" else "", row_limit=5000)
+                qp = connectors.search_console.query(org_id, site, dimensions=["query", "page"], country_name=country,
+                                                     device=device if device != "all" else "", row_limit=10000)
+                seed_words = {w for w in re.findall(r"[a-z0-9]+", seed) if w not in STOP}
+                gsc_rows = {g["query"].lower(): g for g in q["rows"]}
+                pages_by_q: dict[str, str] = {}
+                for g in sorted(qp["rows"], key=lambda g: -g["clicks"]):
+                    pages_by_q.setdefault(g["query"].lower(), g["page"])
+                added = 0
+                for kq, g in gsc_rows.items():
+                    if kq not in merged and seed_words & set(re.findall(r"[a-z0-9]+", kq)) and added < 300:
+                        merged[kq] = {"keyword": kq, **EMPTY, "trend": [], "sources": ["Search Console"], "meta": {}}
+                        added += 1
+                for kq, r in merged.items():
+                    g = gsc_rows.get(kq)
+                    if g:
+                        r["gsc"] = {k: g[k] for k in ("clicks", "impressions", "ctr", "position")}
+                        r["meta"]["gsc"] = q["meta"]
+                        if kq not in positions:
+                            positions[kq] = {"position": round(g["position"]), "url": pages_by_q.get(kq), "source": "Search Console"}
+                cannibal = keyword_studio.cannibalization_gsc(qp["rows"])
+                gsc_info = {"site": site, "start": q["start"], "end": q["end"], "queries": len(q["rows"]), "added": added,
+                            "device": device, "source": "Google Search Console"}
+                sources_used.append({"name": "Google Search Console", "status": "ok", "rows": len(q["rows"])})
+        except (connectors.NotConnected, connectors.ApiError) as e:
+            errors.append(f"Search Console: {e}")
+            sources_used.append({"name": "Google Search Console", "status": "error", "error": str(e)[:300]})
+    if use_bing:
+        try:
+            site = next((s["site"] for s in connectors.bing.sites(org_id)
+                         if clean_domain(s["site"] or "") == clean_domain(domain)), None)
+            if site:
+                qs = connectors.bing.query_stats(org_id, site)
+                agg: dict[str, dict] = {}
+                for b in qs["rows"]:
+                    a = agg.setdefault(b["query"], {"clicks": 0, "impressions": 0, "positions": []})
+                    a["clicks"] += b["clicks"] or 0
+                    a["impressions"] += b["impressions"] or 0
+                    if b["avg_impression_position"]:
+                        a["positions"].append(b["avg_impression_position"])
+                for kq, r in merged.items():
+                    a = agg.get(kq)
+                    if a:
+                        r["bing"] = {"clicks": a["clicks"], "impressions": a["impressions"],
+                                     "position": round(sum(a["positions"]) / len(a["positions"]), 1) if a["positions"] else None}
+                        r["meta"]["bing"] = qs["meta"]
+                bing_info = {"site": site, "queries": len(agg), "source": "Bing Webmaster Tools"}
+                sources_used.append({"name": "Bing Webmaster Tools", "status": "ok", "rows": len(agg)})
+            else:
+                errors.append(f"Bing Webmaster: {clean_domain(domain)} is not a verified site of that account.")
+        except (connectors.NotConnected, connectors.ApiError) as e:
+            errors.append(f"Bing Webmaster: {e}")
 
     city_words = [c.strip().lower() for c in locations if c.strip()]
+    brand = {w for w in re.findall(r"[a-z0-9]+", clean_domain(domain).split(".")[0]) if len(w) > 3} if domain else set()
+    core = {w for w in re.findall(r"[a-z0-9]+", seed) if w not in STOP}
+    for t in business_terms or []:
+        core |= {w for w in re.findall(r"[a-z0-9]+", t.lower()) if w not in STOP}
+    now = _now()
     for k, r in merged.items():
+        r.setdefault("meta", {})
         if not r["intent"]:
             r["intent"], r["intent_label"] = heuristic_intent(k), "heuristic"
+            r["meta"]["intent"] = connectors.meta("Rule: keyword modifiers", "intent", False, country, language, now)
+        else:
+            r["meta"].setdefault("intent", connectors.meta("DataForSEO search intent", "intent", False, country, language, now))
         p = positions.get(k) or {}
         r["position"], r["ranking_url"] = p.get("position"), p.get("url")
+        if p:
+            r["meta"]["position"] = connectors.meta(p.get("source") or "DataForSEO ranked keywords", "position",
+                                                    True, country, language, now,
+                                                    "Average position over the period" if p.get("source") == "Search Console" else "")
         r["words"] = len(k.split())
         r["long_tail"] = r["words"] >= 4
         r["low_competition"] = (r["difficulty"] is not None and r["difficulty"] < 30) or \
@@ -342,20 +524,50 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         r["local"] = "near me" in k or any(c in k for c in city_words)
         r["question"] = bool(re.match(r"^(how|what|why|when|who|where|which|can|is|are|do|does|should)\b", k))
         r["trend_change"] = trend_change(r["trend"])
-        r["opportunity"] = opportunity(r)
+        r["type"] = keyword_studio.keyword_type(r, city_words, brand)
+        r.setdefault("cpc_low", None)
+        r.setdefault("cpc_high", None)
+        r.setdefault("serp_features", None)
         r.pop("source", None)
 
     rows_list = list(merged.values())
-    if not settings.seo_provider_enabled:
+    if not use_dfs:
         stage("estimates")
-    if mode != "provider" and rows_list:
-        _free_metrics(rows_list, seed, country, free_info)
+        if rows_list:
+            _free_metrics(rows_list, seed, country, free_info, n_kd=n_kd)
+    for r in rows_list:
+        r["factors"] = keyword_studio.factors(r, core)
+        r["opportunity"], r["opportunity_missing"] = keyword_studio.score(r["factors"])
+        r["opportunity_band"] = keyword_studio.band(r["opportunity"])
+
+    ai_search = {"rules": keyword_studio.ai_groups_rules(rows_list), "ai": None, "ai_source": None, "entities": [],
+                 "related_topics": [], "groups": [{"key": k, "label": l} for k, l in keyword_studio.AI_GROUPS]}
+    if use_ai:
+        stage("ai")
+        prompt = keyword_studio.ai_groups_prompt(seed, country, city, [r["keyword"] for r in rows_list])
+        try:
+            if gemini_api.available(org_id):
+                out = gemini_api.generate_json(org_id, prompt)
+                ai_search["ai_source"] = f"Gemini ({out.pop('_model', '')})"
+            else:
+                from . import llm
+                out = llm.complete_json_system("You write search research suggestions. Answer with JSON only.", prompt,
+                                               {k: list for k, _ in keyword_studio.AI_GROUPS})
+                ai_search["ai_source"] = f"AI model ({llm.model_name()})"
+            ai_search["ai"] = {k: [str(x).strip() for x in out.get(k) or [] if str(x).strip()][:12]
+                               for k, _ in keyword_studio.AI_GROUPS}
+            ai_search["entities"] = [str(x) for x in out.get("entities") or []][:15]
+            ai_search["related_topics"] = [str(x) for x in out.get("related_topics") or []][:10]
+        except Exception as e:  # noqa: BLE001 - the rule-based groups still show
+            errors.append(f"AI search suggestions: {str(e)[:200]}")
+
     stage("clusters")
-    clusters = cluster(rows_list, seed)
+    serp_top = {r["keyword"]: [t["url"] for t in (r.get("difficulty_est") or {}).get("top") or []] for r in rows_list}
+    clusters, cluster_method = keyword_studio.cluster(rows_list, seed, serp_top)
+    clusters.sort(key=lambda c: (-(c["total_volume"] or 0), -c["size"]))
     by_kw = {r["keyword"]: r for r in rows_list}
     tmap = topical_map(clusters, by_kw, seed)
 
-    # primary = best opportunity in the pillar cluster; secondary = the rest of its top keywords
     pillar = next((p for p in tmap["pages"] if p["role"] == "pillar"), None)
     for r in rows_list:
         r["role"] = "other"
@@ -363,36 +575,52 @@ def explore(seed: str, country: str, language: str, locations: list[str], domain
         by_kw[pillar["primary_keyword"]]["role"] = "primary"
         for k in pillar["secondary_keywords"]:
             by_kw[k]["role"] = "secondary"
+    for r in rows_list:
+        if site_pages:
+            r["suggested_url"] = keyword_studio.suggest_url(r["keyword"], site_pages)
 
     gaps = sorted([r for r in rows_list if not r["position"] and (r["volume"] or 0) > 0],
                   key=lambda r: -(r["opportunity"] or 0))[:50] if positions else []
     striking = sorted([r for r in rows_list if r["position"] and 4 <= r["position"] <= 20],
                       key=lambda r: -(r["volume"] or 0))[:50]
     with_vol = [r for r in rows_list if r["volume"] is not None]
+    kd_vals = [r["difficulty"] for r in rows_list if r["difficulty"] is not None]
     summary = {
         "keywords": len(rows_list), "with_metrics": len(with_vol),
         "total_volume": sum(r["volume"] for r in with_vol) if with_vol else None,
-        "avg_difficulty": round(sum(r["difficulty"] for r in rows_list if r["difficulty"] is not None) /
-                                max(1, sum(1 for r in rows_list if r["difficulty"] is not None)), 1)
-        if any(r["difficulty"] is not None for r in rows_list) else None,
+        "avg_difficulty": round(sum(kd_vals) / len(kd_vals), 1) if kd_vals else None,
         "intents": dict(Counter(r["intent"] for r in rows_list)),
         "long_tail": sum(r["long_tail"] for r in rows_list), "low_competition": sum(r["low_competition"] for r in rows_list),
         "local": sum(r["local"] for r in rows_list), "questions": sum(r["question"] for r in rows_list),
         "ranking": sum(1 for r in rows_list if r["position"]), "clusters": len(clusters),
     }
+    serp_titles = [t["title"] for r in rows_list for t in (r.get("difficulty_est") or {}).get("top") or []]
+    ai_search["related_topics_found"] = keyword_studio.related_topics(rows_list, seed, serp_titles)
+    if not cannibal and site_pages:
+        cannibal = keyword_studio.cannibalization_pages([r["keyword"] for r in rows_list], site_pages)
+    provider_name = ("Google Ads" if use_ads and any("Google Ads" in r["sources"] for r in rows_list)
+                     else (seo_provider.PROVIDER_NAME if use_dfs else None))
     return {
         "seed": seed, "country": country, "language": language, "locations": locations, "domain": clean_domain(domain),
-        "generated_at": _now(), "mode": mode, "provider": seo_provider.PROVIDER_NAME if mode == "provider" else None,
-        "provider_calls": counts, "errors": errors, "summary": summary, "free_sources": free_info,
+        "search_engine": search_engine, "device": device, "depth": depth, "business_terms": business_terms or [],
+        "generated_at": _now(), "mode": mode, "provider": provider_name,
+        "provider_calls": counts, "errors": errors, "notes": notes, "summary": summary, "free_sources": free_info,
+        "sources_used": sources_used, "gsc": gsc_info, "bing": bing_info,
+        "overview": keyword_studio.overview(rows_list, clusters),
         "rows": sorted(rows_list, key=lambda r: (-(r["opportunity"] or -1), -(r["volume"] or -1))),
-        "clusters": clusters, "topical_map": tmap,
+        "clusters": clusters, "cluster_method": cluster_method, "topical_map": tmap, "ai_search": ai_search,
+        "cannibalization": cannibal,
         "content_gaps": [{"keyword": r["keyword"], "volume": r["volume"], "difficulty": r["difficulty"],
                           "intent": r["intent"], "opportunity": r["opportunity"]} for r in gaps],
         "striking_distance": [{"keyword": r["keyword"], "position": r["position"], "url": r["ranking_url"],
                                "volume": r["volume"], "difficulty": r["difficulty"]} for r in striking],
-        "labels": {"volume/cpc/competition/difficulty/trend/position": "provider (DataForSEO)",
-                   "intent": "provider when marked, otherwise heuristic (keyword modifiers)",
-                   "opportunity": "heuristic: log volume (40) + ease 100-KD (35) + intent (15) + position bonus (10)",
-                   "clusters/topical map": "heuristic (shared meaningful words)",
-                   "ideas without provider": "AI-suggested or local patterns, no metrics"},
+        "opportunity_weights": keyword_studio.DEFAULT_WEIGHTS,
+        "labels": {"volume/trend": "Google Ads Keyword Planner or DataForSEO when connected (verified); otherwise unavailable",
+                   "competition": "Advertising competition from Google Ads (not organic difficulty)",
+                   "difficulty": "DataForSEO's difficulty model, or our estimate from live search results (always marked as an estimate)",
+                   "position": "Search Console average position or DataForSEO rankings",
+                   "intent": "provider when marked, otherwise a rule on keyword modifiers",
+                   "opportunity": "weighted factors (volume, difficulty, intent, relevance, competition); an estimate, not a ranking probability",
+                   "clusters": cluster_method,
+                   "AI search": "AI-written suggestions are separate from measured data and never have volumes"},
     }

@@ -9,8 +9,8 @@ from .config import settings
 from .db import Base, engine
 from .migrations import run_migrations
 from .security import request_method
-from .routers import (audit_extra, auth, content_editor, extras, hunter, keyword_lists, leads, library, local_audits, orgs,
-                      projects)
+from .routers import (audit_extra, auth, connections, content_editor, extras, hunter, keyword_lists, leads, library, local_audits, orgs,
+                      keyword_studio, projects)
 
 Base.metadata.create_all(bind=engine)
 run_migrations(engine)
@@ -53,6 +53,8 @@ app.include_router(keyword_lists.router)
 app.include_router(audit_extra.router)
 app.include_router(local_audits.router)
 app.include_router(hunter.router)
+app.include_router(connections.router)
+app.include_router(keyword_studio.router)
 
 
 @app.get("/api/health")

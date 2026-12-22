@@ -22,7 +22,18 @@ class Settings(BaseSettings):
     # Google OAuth client (free, from the user's own Google Cloud project) for Search Console + Business Profile.
     google_client_id: str = ""
     google_client_secret: str = ""
-    google_redirect_uri: str = "http://localhost:8000/api/google/callback"
+    # Must be listed under "Authorised redirect URIs" of that OAuth client. The site proxies /api to the backend,
+    # so the default goes through the site's own address.
+    google_redirect_uri: str = "http://localhost:3000/api/connections/google/callback"
+    # Where the browser returns after the Google sign-in (the site's Settings page).
+    app_public_url: str = "http://localhost:3000"
+    # Google Ads API (Keyword Planner). Free; needs a developer token with Basic access. Can also be set in Settings.
+    google_ads_developer_token: str = ""
+    google_ads_customer_id: str = ""
+    google_ads_login_customer_id: str = ""
+    google_ads_api_version: str = "v26"
+    # Bing Webmaster Tools API key (free; Bing Webmaster Tools > Settings > API access). Can also be set in Settings.
+    bing_webmaster_api_key: str = ""
     access_token_minutes: int = 60 * 24
     cors_origins: str = "http://localhost:3000"
 
