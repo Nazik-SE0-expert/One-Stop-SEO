@@ -1,6 +1,7 @@
 import { isDataMutation, mutationFinished, mutationStarted } from "./sync";
 
-export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Same origin by default: next.config.ts passes /api/* to the backend, so any device that can open the site can use it.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 export type Project = {
   id: number;

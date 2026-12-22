@@ -12,6 +12,15 @@ Double-click `start.ps1` (or run it in PowerShell). It starts both servers:
 - Frontend: http://localhost:3000
 - API docs (Swagger): http://localhost:8000/docs
 
+### Share it with other people
+
+Run `share.ps1` (right-click → Run with PowerShell). It starts the app if needed and prints:
+
+- **Same Wi-Fi:** `http://<this-pc-ip>:3000` for phones and laptops on your network.
+- **Any network:** a public `https://….trycloudflare.com` link (free Cloudflare quick tunnel; install it once with `winget install --id Cloudflare.cloudflared -e`). The link is copied to the clipboard, works while the PC is on and the window is open, and changes each time.
+
+Only the website is shared: the browser calls `/api` on the site and Next.js passes it to the backend on the same PC (`frontend/next.config.ts`), so the backend is never exposed. Anyone with the link can create an account, so share it only with people you trust.
+
 To start them by hand:
 
 ```powershell
