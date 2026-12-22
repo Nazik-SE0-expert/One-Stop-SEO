@@ -8,11 +8,11 @@ import Sidebar from "./site/Sidebar";
 import { StatusBar } from "./site/SiteFooter";
 
 const LABELS: Record<string, { text: string; cls: string; title: string }> = {
-  measured: { text: "Measured", cls: "bg-green-100 text-green-800", title: "Collected directly by the platform" },
-  provider: { text: "Provider", cls: "bg-blue-100 text-blue-800", title: "Returned by an external data service" },
-  ai: { text: "AI-generated", cls: "bg-purple-100 text-purple-800", title: "Written by an AI model from supplied data" },
-  heuristic: { text: "Rule-based", cls: "bg-amber-100 text-amber-800", title: "Deterministic project heuristic" },
-  user: { text: "User input", cls: "bg-gray-200 text-gray-700", title: "Entered by the user" },
+  measured: { text: "Checked live", cls: "bg-green-100 text-green-800", title: "Checked directly on the website" },
+  provider: { text: "Market data", cls: "bg-blue-100 text-blue-800", title: "From search and map data" },
+  ai: { text: "AI-written", cls: "bg-purple-100 text-purple-800", title: "Written by AI from your facts" },
+  heuristic: { text: "Estimate", cls: "bg-amber-100 text-amber-800", title: "Scored with our rules" },
+  user: { text: "Your input", cls: "bg-gray-200 text-gray-700", title: "Entered by you" },
 };
 
 export function DataLabel({ label }: { label: string }) {

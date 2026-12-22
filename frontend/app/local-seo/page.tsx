@@ -21,7 +21,7 @@ export default function LocalSeoPage() {
   if (view === "project")
     return (
       <ToolPage title="Local SEO Research" module="local_seo" icon={Icons.grid}
-        subtitle="NAP consistency, LocalBusiness schema, location pages, nearby competitors from OpenStreetMap and a Google Business Profile checklist with suggestions you copy in yourself.">
+        subtitle="NAP consistency, LocalBusiness schema, location pages, nearby competitors and a Google Business Profile checklist with suggestions you copy in yourself.">
         {(p) => <><ViewSwitch view={view} set={setView} /><LocalSeoAudit project={p} /></>}
       </ToolPage>
     );

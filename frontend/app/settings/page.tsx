@@ -7,6 +7,7 @@ import { api, getActiveProject } from "@/lib/api";
 import { useData } from "@/components/tabs/common";
 import { Shell } from "@/components/ui";
 import { when } from "@/components/research/Library";
+import { setTechShown, techShown } from "@/lib/techMode";
 
 type Check = { group: string; name: string; status: "ok" | "error" | "configured" | "not_configured"; detail: string; used_for: string; ms: number | null };
 
@@ -29,7 +30,7 @@ export default function SettingsPage() {
     <Shell>
       <header className="mb-6 anim-in">
         <h1 className="text-2xl font-bold tracking-tight">Settings & Integrations</h1>
-        <p className="text-sm text-slate-600">What every data source is doing right now, and how to connect your website and Google account.</p>
+        <p className="text-sm text-slate-600">Connect your website and Google account, manage your team, and see how your sections share data.</p>
       </header>
 
       <section className="mb-6 grid gap-3 sm:grid-cols-3 anim-in anim-in-1">
@@ -52,7 +53,9 @@ export default function SettingsPage() {
 
       <ConnectedFlows />
 
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
+      <TechSwitch />
+
+      <section className="tech rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold">System Status</h2>
@@ -100,7 +103,7 @@ function FlowList({ pid }: { pid: number }) {
   return (
     <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
       <h2 className="text-lg font-semibold">Connected data flows</h2>
-      <p className="text-xs text-slate-500">Sections share one database and refresh each other live. These flows also move results between sections automatically, for the client site selected in the sidebar. They never duplicate, delete or send anything outside the app.</p>
+      <p className="text-xs text-slate-500">Your sections share their results and update each other automatically, for the client site selected in the sidebar. They never duplicate, delete or send anything outside the app.</p>
       <div className="mt-4"><FlowDiagram /></div>
       {flows.error ? <p className="mt-3 text-sm text-red-700">{flows.error}</p> : (
         <ul className="mt-3 divide-y divide-slate-100">
@@ -113,6 +116,25 @@ function FlowList({ pid }: { pid: number }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** Shows or hides technical details everywhere: data services, methods and system status. Off by default. */
+function TechSwitch() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { Promise.resolve().then(() => setOn(techShown())); }, []);
+  return (
+    <section className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm anim-in anim-in-2">
+      <div>
+        <h2 className="text-lg font-semibold">Show technical details</h2>
+        <p className="text-sm text-slate-600">Which data services and methods are used, and the system status. Off keeps the app clean; turn it on to check the setup.</p>
+      </div>
+      <button role="switch" aria-checked={on} onClick={() => { setTechShown(!on); setOn(!on); }}
+        className={`relative h-7 w-12 shrink-0 rounded-full transition ${on ? "bg-violet-600" : "bg-slate-300"}`}>
+        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${on ? "left-6" : "left-1"}`} />
+        <span className="sr-only">Show technical details</span>
+      </button>
     </section>
   );
 }

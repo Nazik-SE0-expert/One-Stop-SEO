@@ -105,7 +105,7 @@ export default function LocalKeywordTool({ project }: { project: Project }) {
               disabled={!seed.trim() || (mode === "competitor" && !competitors.trim())}
               inputs={() => ({ seed: seed.trim(), category, city, areas: lines(areas), country, website: website.trim(), competitors: lines(competitors), mode })}
               onDone={() => { setPick(null); results.reload(); }} />
-            <p className="text-[11px] text-slate-500">Free sources: Google Autocomplete and your/competitor pages. Search volume only if DataForSEO is set; AI ideas only if an AI model (free local Ollama works) is set.</p>
+            <p className="tech text-[11px] text-slate-500">Free sources: Google Autocomplete and your/competitor pages. Search volume only if DataForSEO is set; AI ideas only if an AI model (free local Ollama works) is set.</p>
           </div>
         </section>
         <SelectedPanel project={project} sel={sel} />
@@ -306,7 +306,7 @@ function ScoreBreakdown({ k }: { k: LRow }) {
         <p className="text-[11px] text-slate-500">Search demand 0 = no evidence anyone searches it (not suggested by Google, no volume data). Components marked n/a (difficulty without a data provider) are left out; the score uses {k.weight_used}% of the weights, rescaled to 100.</p>
       </div>
       <div className="space-y-1 text-xs text-slate-600">
-        <div><b>Intent:</b> {k.intent} ({k.intent_label === "heuristic" ? "rule-based" : "provider"})</div>
+        <div><b>Intent:</b> {k.intent} ({k.intent_label === "heuristic" ? "estimated" : "from search data"})</div>
         <div><b>Volume:</b> {k.volume?.toLocaleString() ?? "unavailable"} · <b>CPC:</b> {k.cpc !== null ? `$${k.cpc.toFixed(2)}` : "n/a"}</div>
         <div><b>Google Autocomplete:</b> {k.autocomplete_rank !== null ? `suggestion #${k.autocomplete_rank + 1}` : "not suggested"}</div>
         <div><b>Sources:</b> {k.sources.join(", ")}</div>
@@ -380,7 +380,7 @@ function Competitors({ o }: { o: Result }) {
           {!c.topic_gaps.length ? <Empty>No gaps found{o.website ? "" : " (add your website to compare against it)"}.</Empty> : (
             <ul className="space-y-1 text-sm">{c.topic_gaps.slice(0, 40).map((g) => (
               <li key={g.phrase} className="flex items-center justify-between gap-2"><span>{g.phrase}</span><span className="text-xs text-slate-500">{g.competitors.join(", ")}</span></li>))}</ul>)}
-          <p className="mt-2 text-xs text-slate-500">Phrases from competitor headings and text that don&apos;t appear on your crawled page (rule-based).</p>
+          <p className="mt-2 text-xs text-slate-500">Phrases from competitor headings and text that don&apos;t appear on your page.</p>
         </Card>
         <Card title={`Your keywords they mention, you don't (${c.keywords_they_cover.length})`}>
           {!c.keywords_they_cover.length ? <Empty>None found.</Empty> : (

@@ -300,7 +300,7 @@ function DashboardTab({ d, error }: { d: Dash | null; error: string }) {
           <Bars rows={[["Drafts", m.draft], ["Approved", m.approved], ["Sent (API)", m.sent + m.delivered + m.read], ["Sent by hand", m.sent_manually], ["Delivered/read", m.delivered + m.read], ["Failed", m.failed]]} />
         </Card>
       </div>
-      <p className="text-xs text-slate-500">Lead score <DataLabel label="heuristic" /> is a published rule (website opportunity, Google listing gaps, activity, contact, fit). Map facts <DataLabel label="provider" /> come from {d.google_places ? "Google Places and " : ""}OpenStreetMap.</p>
+      <p className="text-xs text-slate-500">Lead score <DataLabel label="heuristic" /> combines website opportunity, Google listing gaps, activity, contact details and fit. Business details <DataLabel label="provider" /> come from public map listings.</p>
     </div>
   );
 }
@@ -669,17 +669,17 @@ function SettingsTab({ P, dash, onChanged }: { P: string; dash: Dash | null; onC
           </div>
         )}
         <div className="mt-4 rounded-md bg-slate-50 p-3 text-xs text-slate-700">
-          <b>Replies (webhook):</b> {w?.webhook_ready ? "ready." : "not ready: set WHATSAPP_VERIFY_TOKEN and WHATSAPP_APP_SECRET in backend/.env and restart."} In Meta’s app dashboard set the callback URL to your public HTTPS address + <code>{w?.webhook_path}</code> (on this computer use a tunnel such as cloudflared or ngrok), the same verify token, and subscribe to <code>messages</code>.
+          <b>Replies (webhook):</b> {w?.webhook_ready ? "ready." : <>not ready yet.<span className="tech"> Set WHATSAPP_VERIFY_TOKEN and WHATSAPP_APP_SECRET in backend/.env and restart.</span></>} In Meta’s app dashboard set the callback URL to your public HTTPS address + <code>{w?.webhook_path}</code> (on this computer use a tunnel such as cloudflared or ngrok), the same verify token, and subscribe to <code>messages</code>.
         </div>
       </Card>
-      <Card title="Data sources & rules">
-        <ul className="space-y-2 text-sm">
+      <Card title="Safeguards">
+        <ul className="tech space-y-2 text-sm">
           <Row ok={!!dash?.google_places} title="Google Places API">{dash?.google_places ? "on: ratings, reviews, phone, website, hours, Maps link." : "off. Add GOOGLE_PLACES_API_KEY for Google ratings/reviews/profile data (1,000 free requests a month, then billed by Google)."}</Row>
           <Row ok title="OpenStreetMap">always on, free; no ratings or reviews.</Row>
           <Row ok={!!dash?.ai} title="AI writer">{dash?.ai ? "on: personalised drafts and analyses from each lead’s facts." : "off: drafts use a fixed template filled with facts."}</Row>
           <Row ok={!!w?.connected} title="WhatsApp Cloud API">{w?.connected ? "connected." : "not connected: you send approved messages yourself."}</Row>
         </ul>
-        <h3 className="mb-1 mt-4 text-sm font-semibold">What this module never does</h3>
+        <h3 className="mb-1 text-sm font-semibold">What this module never does</h3>
         <ul className="list-disc space-y-0.5 pl-5 text-xs text-slate-600">
           <li>Scrape Google Maps or WhatsApp Web, or use a phone session. Only official APIs and public map data.</li>
           <li>Run a command, send a message or a follow-up without your approval.</li>

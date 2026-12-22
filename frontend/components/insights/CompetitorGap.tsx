@@ -68,7 +68,7 @@ export default function CompetitorGap({ project }: { project: Project }) {
           </select>
         </div>
       )}
-      {!current ? (results.data && <Empty>No competitor analysis yet.{noProvider ? " It needs DataForSEO (see above)." : " Click Run competitor analysis."}</Empty>)
+      {!current ? (results.data && <Empty>No competitor analysis yet.{noProvider ? " It needs search data (see above)." : " Click Run competitor analysis."}</Empty>)
         : <GapView key={current.id} r={current} />}
     </div>
   );

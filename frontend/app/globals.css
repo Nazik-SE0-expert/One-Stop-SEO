@@ -93,3 +93,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .la-title, .la-cta, .la-orb, .la-float, .la-spin { animation: none; }
 }
+
+/* Technical details (APIs, methods, system status) are hidden unless "Show technical details" is on in Settings. */
+html:not(.show-tech) .tech { display: none !important; }

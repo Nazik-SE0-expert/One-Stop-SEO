@@ -203,18 +203,18 @@ function ExplorerView({ r, selected, projectId }: { r: AgentResult<Explorer>; se
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
         <b className="text-slate-900">“{o.seed}”</b> · {o.locations.length ? `${o.locations.join(", ")}, ` : ""}{o.country} · {o.language}{o.domain && <> · rankings for <b>{o.domain}</b></>} · {fmtDate(o.generated_at)} <DataLabel label={r.data_label} />
-        {o.provider && <span className="text-xs">source: {o.provider}</span>}
+        {o.provider && <span className="tech text-xs">source: {o.provider}</span>}
       </div>
       {o.mode !== "provider" && <NoProviderNote what={o.mode === "free_sources" ? "Search volume, CPC and vendor keyword difficulty" : "Search volume, difficulty, CPC and trends"} />}
       {o.free_sources?.autocomplete && (
-        <div className="rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-600">
+        <div className="tech rounded-md border border-slate-200 bg-white p-3 text-xs text-slate-600">
           <b className="text-slate-800">Free sources used:</b> Google Autocomplete, {o.free_sources.autocomplete.queries} live queries (A–Z, questions, prepositions, comparisons)
           {o.free_sources.autocomplete.failed > 0 && `, ${o.free_sources.autocomplete.failed} failed`} <DataLabel label="provider" />
           {o.free_sources.difficulty_estimates && <> · difficulty <b>estimated</b> for {Object.keys(o.free_sources.difficulty_estimates.keywords).length} keywords from the live free search results <DataLabel label="heuristic" /></>}
           {" · "}Google Trends: {o.free_sources.trends?.status === "ok" ? <>relative interest for the top keywords <DataLabel label="provider" /></> : <span className="text-amber-700">unavailable ({o.free_sources.trends?.error || o.free_sources.trends?.status || "not run"})</span>}.
           {" "}No search volumes: there is no free source for them, so they stay n/a.
         </div>)}
-      {o.mode === "ai_ideas" && <p className="text-sm text-slate-600">These ideas were suggested by the AI model and have <b>no metrics</b>; intent is a rule-based guess.</p>}
+      {o.mode === "ai_ideas" && <p className="text-sm text-slate-600">These ideas were suggested by AI and have <b>no metrics</b> yet; intent is estimated.</p>}
       {o.errors.length > 0 && <details className="rounded-md bg-red-50 p-3 text-sm text-red-700"><summary>{o.errors.length} data source error(s)</summary><ul className="mt-1 list-disc pl-5">{o.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></details>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
@@ -244,7 +244,7 @@ function ExplorerView({ r, selected, projectId }: { r: AgentResult<Explorer>; se
         <KeywordList title="Traditional Search Keywords" rows={traditional} selected={selected} domain={o.domain} projectId={projectId}
           desc="Keywords people type into traditional search engines such as Google and Bing." />
         <KeywordList title="AI Search Keywords" rows={conversational} selected={selected} domain={o.domain} projectId={projectId}
-          desc="Questions and longer conversational phrases, the way people ask ChatGPT, Gemini or Google AI Overviews. (Rule-based split: questions and phrases of 6+ words. Volumes, where shown, are Google search volumes.)" />
+          desc="Questions and longer conversational phrases, the way people ask ChatGPT, Gemini or Google AI Overviews." />
       </>}
       {tab === "table" && <KeywordTable o={o} />}
       {tab === "clusters" && <Clusters o={o} />}
@@ -282,14 +282,14 @@ function KeywordList({ title, desc, rows, selected, domain, projectId }: { title
           <span className="hidden text-center sm:block">Difficulty</span><span className="hidden text-center sm:block">Volume</span>
           <button className="hidden text-center uppercase text-blue-700 underline sm:block" onClick={() => setShowHelp(!showHelp)}>Opp.</button><span className="sm:hidden" /><span className="hidden sm:block" />
         </div>
-        {showHelp && <p className="border-b border-slate-200 bg-blue-50 px-4 py-2 text-xs text-blue-900"><b>Opportunity (0–100, rule-based):</b> search volume (log scale, 40) + ease = 100 − difficulty (35) + intent value (15) + ranking bonus (10: you rank 4–20, or don&apos;t rank yet). Needs volume and difficulty from the provider.</p>}
+        {showHelp && <p className="border-b border-slate-200 bg-blue-50 px-4 py-2 text-xs text-blue-900"><b>Opportunity (0–100):</b> how worthwhile a keyword is, from its searches, how easy it is to rank, how likely searchers are to buy, and where you rank now.</p>}
         <ul>
           {sorted.slice(0, limit).map((k) => {
             const on = selected.has(k.keyword);
             const gauges = <>
               {k.difficulty === null && k.difficulty_est?.value != null
                 ? <Gauge fill={k.difficulty_est.value / 100} text={`${Math.round(k.difficulty_est.value)}*`} color={kdColor(k.difficulty_est.value)}
-                    title={`Estimated difficulty (rule-based, from the live free search results: ${k.difficulty_est.evidence?.strong_sites.length ?? 0} very strong sites, ${k.difficulty_est.evidence?.exact_match_titles ?? 0} exact-match titles in the top ${k.difficulty_est.evidence?.results ?? 10}). Not a vendor KD.`} />
+                    title={`Estimated difficulty (from the current search results: ${k.difficulty_est.evidence?.strong_sites.length ?? 0} very strong sites, ${k.difficulty_est.evidence?.exact_match_titles ?? 0} exact-match titles in the top ${k.difficulty_est.evidence?.results ?? 10}). Not a vendor KD.`} />
                 : <Gauge fill={k.difficulty === null ? null : k.difficulty / 100} text={k.difficulty === null ? "" : String(Math.round(k.difficulty))} color={kdColor(k.difficulty ?? 0)} title={k.difficulty === null ? "Difficulty: data unavailable" : "Keyword difficulty 0-100 (provider)"} />}
               <Gauge fill={k.volume === null ? null : Math.log10(k.volume + 1) / 5} text={k.volume === null ? "" : shortNum(k.volume)} color="#16a34a" title={k.volume === null ? "No volume data" : `${k.volume.toLocaleString()} searches/month (provider)`} />
               <Gauge fill={k.opportunity === null ? null : k.opportunity / 100} text={k.opportunity === null ? "" : String(Math.round(k.opportunity))} color={oppColor(k.opportunity ?? 0)} title="Opportunity score (rule-based)" />
@@ -317,7 +317,7 @@ function KeywordList({ title, desc, rows, selected, domain, projectId }: { title
                     <div><div className="text-xs text-slate-500">12-month trend</div><Sparkline values={k.trend} width={120} height={30} />
                       {k.trend_change !== null && <div className={`text-xs ${k.trend_change >= 0 ? "text-green-700" : "text-red-600"}`}>{k.trend_change > 0 ? "+" : ""}{k.trend_change}% last 3 months</div>}</div>
                     <div><div className="text-xs text-slate-500">CPC · competition</div>{k.cpc !== null ? `$${k.cpc.toFixed(2)}` : "n/a"} · {k.competition ?? "n/a"}</div>
-                    <div><div className="text-xs text-slate-500">Intent</div>{k.intent} <span className="text-xs text-slate-500">({k.intent_label === "heuristic" ? "rule-based" : "provider"})</span>
+                    <div><div className="text-xs text-slate-500">Intent</div>{k.intent} <span className="text-xs text-slate-500">({k.intent_label === "heuristic" ? "estimated" : "from search data"})</span>
                       <div className="text-xs text-slate-500">Cluster: {k.cluster}</div></div>
                     <div><div className="text-xs text-slate-500">Your ranking</div>{k.position ? <a className="text-blue-700 hover:underline" href={k.ranking_url ?? undefined} target="_blank" rel="noreferrer">#{k.position}</a> : domain ? "not in results" : "add your domain"}
                       <div className="text-xs text-slate-500">Sources: {k.sources.join(", ")}</div></div>
@@ -327,7 +327,7 @@ function KeywordList({ title, desc, rows, selected, domain, projectId }: { title
           })}
         </ul>
         {rows.some((k) => k.difficulty === null && k.difficulty_est?.value != null) &&
-          <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500">* Estimated difficulty: rule-based, from the live free search results (strong sites, exact-match titles). Hover for the evidence. Volume shows n/a: no free source has search volumes.</p>}
+          <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500">* Estimated difficulty, from who ranks for the keyword today. Hover for the details. Search volume shows n/a until search data is connected.</p>}
         {sorted.length > limit && <button className="w-full border-t border-slate-200 py-2.5 text-sm font-medium text-blue-700 hover:bg-slate-50" onClick={() => setLimit(limit + 25)}>Show more ({sorted.length - limit} left)</button>}
       </>}
     </section>

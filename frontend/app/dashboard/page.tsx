@@ -127,7 +127,7 @@ export default function Dashboard() {
         </div>
 
         <div className="space-y-4">
-          <Card title="Data sources">
+          <div className="tech"><Card title="Data sources">
             {s ? (
               <ul className="space-y-2 text-sm">
                 {[["AI model", s.llm.enabled, s.llm.enabled ? s.llm.model : "keyword ideas, writing and analysis are skipped"],
@@ -140,12 +140,12 @@ export default function Dashboard() {
               </ul>
             ) : <p className="text-sm text-slate-500">Backend not reachable. Is the API running on port 8000?</p>}
             <p className="mt-3 text-xs text-slate-500">Keys go in backend/.env. Without a source, metrics show as unavailable: nothing is estimated.</p>
-          </Card>
+          </Card></div>
           <Card title="How to read the numbers">
             <ul className="space-y-1.5 text-xs text-slate-600">
               <li><b>Map pack share</b>: % of grid points where you are in the Google Maps top 3.</li>
               <li><b>Keyword gaps</b>: keywords a competitor ranks top 20 for and you don&apos;t rank for.</li>
-              <li><b>Site health</b>: rule-based score, 100 minus weighted issues per page, from issues our crawler measured.</li>
+              <li><b>Site health</b>: a score out of 100 from the issues found on your pages.</li>
               <li>Hover any figure to see when it was last updated.</li>
             </ul>
           </Card>

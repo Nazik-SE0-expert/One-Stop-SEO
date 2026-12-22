@@ -24,6 +24,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        {/* before first paint: show technical details only if the user turned them on in Settings */}
+        <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('show-tech')==='1')document.documentElement.classList.add('show-tech')}catch(e){}" }} />
+      </head>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>{children}</body>
     </html>
   );

@@ -108,7 +108,7 @@ export function WorkingStage({ title, subject, steps, now, startedAt, onHide, hi
         <BulbString className="mt-5" dark lit={share} count={30} />
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>{footnote || "Live progress reported by the server: each step lights up when it really finishes."}</span>
+          <span>{footnote || "Each step lights up as soon as it is finished."}</span>
           {onHide && <button onClick={onHide} className="rounded-lg border border-white/10 px-3 py-1.5 text-slate-300 transition hover:border-white/30 hover:text-white">{hideLabel}</button>}
         </div>
       </div>

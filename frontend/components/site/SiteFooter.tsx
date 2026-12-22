@@ -32,9 +32,9 @@ export function StatusBar({ light = false }: { light?: boolean }) {
   );
   return (
     <div className={`flex flex-wrap items-center gap-x-5 gap-y-2 text-xs ${light ? "text-slate-500" : "text-slate-400"}`}>
-      {down ? item(false, "Backend offline: start it with start.ps1")
-        : !status ? item(false, "Checking backend…")
-        : [
+      {down ? item(false, "One-Stop SEO can't be reached right now. Please try again in a moment.")
+        : !status ? null
+        : [<span key="tech" className="tech flex flex-wrap items-center gap-x-5 gap-y-2">{[
             item(true, "Backend online"),
             <SyncIndicator key="sync" />,
             item(status.llm.enabled, status.llm.enabled ? `AI agents: ${status.llm.model}` : "AI agents: no model key configured"),
@@ -42,16 +42,16 @@ export function StatusBar({ light = false }: { light?: boolean }) {
             item(status.email_sending.enabled, status.email_sending.enabled ? "Email sending: SMTP" : "Email sending: not configured"),
             item(Boolean(status.monitor_scheduler?.enabled), status.monitor_scheduler?.enabled ? "Monitoring scheduler: on" : "Monitoring scheduler: off"),
             ...(status.audit_checks ? [item(true, `Audit: ${status.audit_checks} checks`)] : []),
-          ]}
+          ]}</span>]}
     </div>
   );
 }
 
 const LABELS = [
-  ["Measured", "Collected directly from the website", "bg-emerald-400"],
-  ["Provider", "From an external data service", "bg-sky-400"],
-  ["AI-generated", "Written by an AI model from your facts", "bg-violet-400"],
-  ["Rule-based", "A documented project heuristic", "bg-amber-400"],
+  ["Checked live", "Checked directly on the website", "bg-emerald-400"],
+  ["Market data", "From search and map data", "bg-sky-400"],
+  ["AI-written", "Written by AI from your facts", "bg-violet-400"],
+  ["Estimate", "Scored with our rules", "bg-amber-400"],
 ] as const;
 
 export default function SiteFooter() {
@@ -107,7 +107,7 @@ export default function SiteFooter() {
                 ))}
                 <li><Link href="/#pipeline" className="text-slate-400 hover:text-white">How it works</Link></li>
                 <li><Link href="/#safeguards" className="text-slate-400 hover:text-white">Safeguards</Link></li>
-                <li><a href={`${API_URL}/docs`} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-white">API documentation</a></li>
+                <li className="tech"><a href={`${API_URL}/docs`} target="_blank" rel="noreferrer" className="text-slate-400 hover:text-white">API documentation</a></li>
               </ul>
             </div>
           </div>

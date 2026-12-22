@@ -215,7 +215,7 @@ export function BacklinksTab({ project, mode = "both" }: { project: Project; mod
           label={mode === "check" ? "Check backlinks" : mode === "suggest" ? "Find backlink opportunities" : "Check and research backlinks"}
           inputs={() => ({ task: mode, prospects: suggest ? lines(domains) : [], backlink_urls: check ? lines(linkPages) : [] })}
           onDone={() => { res.reload(); setCheckKey((k) => k + 1); }} /></div>
-        {suggest && <p className="mt-2 text-xs text-slate-500">Score = 0.30 Relevance + 0.20 Country + 0.15 Traffic + 0.15 Quality + 0.10 Outbound + 0.10 Indexability (0-100).
+        {suggest && <p className="tech mt-2 text-xs text-slate-500">Score = 0.30 Relevance + 0.20 Country + 0.15 Traffic + 0.15 Quality + 0.10 Outbound + 0.10 Indexability (0-100).
           This is a project-defined heuristic. Unavailable factors are left out and the remaining weights rescaled. The platform never sends outreach or buys links.</p>}
       </Card>
       {check && <BacklinkCheckResults key={checkKey} projectId={project.id} />}

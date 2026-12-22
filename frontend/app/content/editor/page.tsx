@@ -230,7 +230,7 @@ function Editor() {
                     <button key={t.term} onClick={() => find(t.term)} title={`${t.pages} of ${t.of} top pages use it · e.g. ${t.example_urls[0] ?? ""}`}
                       className={`rounded-md border px-2 py-1 text-xs ${TERM_COLOR[t.status]}`}>{t.term} <b className="tabular-nums">{t.count}/{t.min}-{t.max}</b></button>)}</div>
                   {an.terms.length === 0 && <p className="text-slate-500">No term ranges: fewer than 2 competitor pages could be read.</p>}
-                  <h3 className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Entities from top pages <span className="normal-case text-slate-400">(heuristic, Wikidata-linked)</span></h3>
+                  <h3 className="mb-1 mt-4 text-xs font-semibold uppercase tracking-wide text-slate-500">Entities from top pages <span className="tech normal-case text-slate-400">(heuristic, Wikidata-linked)</span></h3>
                   <div className="flex flex-wrap gap-1.5">{an.entities.map((e) =>
                     <span key={e.name} title={e.wikidata?.description || `${e.pages} pages mention it`} className={`rounded-md border px-2 py-1 text-xs ${e.present ? "border-green-200 bg-green-50 text-green-800" : "border-slate-200 bg-slate-50 text-slate-700"}`}>
                       {e.present ? "✓ " : ""}{e.name}{e.wikidata && <a href={e.wikidata.url} target="_blank" rel="noreferrer" className="ml-1 text-violet-600">↗</a>}</span>)}

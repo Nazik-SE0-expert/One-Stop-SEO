@@ -83,7 +83,7 @@ export const INTENT_BAR: Record<string, string> = {
 export function IntentTag({ intent, label }: { intent: string | null; label?: string | null }) {
   if (!intent) return <span className="text-xs text-slate-400">—</span>;
   return <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${INTENT_STYLE[intent] ?? "bg-slate-100"}`}
-    title={`${intent}: ${label === "heuristic" ? "rule-based guess from keyword modifiers" : "provider-reported intent"}`}>{INTENT_SHORT[intent] ?? intent}{label === "heuristic" ? "*" : ""}</span>;
+    title={`${intent}: ${label === "heuristic" ? "estimated from the wording of the keyword" : "from search data"}`}>{INTENT_SHORT[intent] ?? intent}{label === "heuristic" ? "*" : ""}</span>;
 }
 
 /** Circular score: ring filled to `fill` (0-1), `text` in the middle. null fill = no data. */
@@ -119,7 +119,7 @@ export function IntentIcon({ intent, label }: { intent: string | null; label?: s
   if (!i) return <span className="h-8 w-8 rounded-full bg-slate-200" />;
   return (
     <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-full text-white ${i.bg}`}
-      title={`${intent} intent${label === "heuristic" ? " (rule-based guess)" : " (provider)"}`}>
+      title={`${intent} intent${label === "heuristic" ? " (estimated)" : " (from search data)"}`}>
       <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={i.path} /></svg>
     </span>
   );
@@ -173,8 +173,8 @@ export function SearchBox({ value, onChange, placeholder }: { value: string; onC
 export function NoProviderNote({ what }: { what: string }) {
   return (
     <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-      <b>{what} needs DataForSEO.</b> Set <code>DATAFORSEO_LOGIN</code> and <code>DATAFORSEO_PASSWORD</code> in <code>backend/.env</code> and restart
-      the backend. Until then nothing is estimated: metrics show as unavailable.
+      <b>{what}: not available yet.</b> These figures appear once search data is connected. Until then they show as unavailable; nothing is guessed.
+      <span className="tech"> (Set <code>DATAFORSEO_LOGIN</code> and <code>DATAFORSEO_PASSWORD</code> in <code>backend/.env</code> and restart the backend.)</span>
     </div>
   );
 }

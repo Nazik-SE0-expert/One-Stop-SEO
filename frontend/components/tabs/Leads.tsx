@@ -40,7 +40,7 @@ export default function Leads({ project }: { project: Project }) {
   return (
     <div className="space-y-4">
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2"><Card title="Find businesses (OpenStreetMap, free)">
+        <div className="lg:col-span-2"><Card title="Find businesses">
           <div className="grid gap-3 md:grid-cols-4">
             <Field label="Category"><input className={inputCls} value={category} onChange={(e) => setCategory(e.target.value)} placeholder="e.g. dentist" /></Field>
             <Field label="City"><input className={inputCls} value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Lahore" /></Field>
@@ -49,7 +49,7 @@ export default function Leads({ project }: { project: Project }) {
           </div>
           <div className="mt-3"><RunWorkflow projectId={project.id} workflow="lead_discovery" label="Find and audit"
             inputs={() => ({ category, city, radius_km: radius, max_leads: max })} onDone={res.reload} /></div>
-          <p className="mt-2 text-xs text-slate-500">Businesses come from OpenStreetMap (coverage varies by city). Each website&apos;s public home page is checked with fixed rules; robots.txt is respected. E-mail addresses are only those listed on the map or typed by you; we don&apos;t scrape them.</p>
+          <p className="mt-2 text-xs text-slate-500">Businesses come from public map listings (coverage varies by city), and each website&apos;s home page is checked. E-mail addresses are only those listed publicly or typed by you.</p>
         </Card></div>
         <Card title="Add a lead by hand">
           <div className="space-y-2">

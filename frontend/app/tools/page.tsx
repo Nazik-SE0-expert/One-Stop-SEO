@@ -24,7 +24,7 @@ export default function ToolsPage() {
                       <b className="text-slate-900 group-hover:text-blue-700">{t.name}</b>
                       <span className="flex gap-1">
                         {t.badge && <span className="rounded-full bg-violet-100 px-2 text-[10px] font-semibold text-violet-700">{t.badge}</span>}
-                        {!ready(t.needs) && <span className="rounded-full bg-amber-100 px-2 text-[10px] font-semibold text-amber-800" title="Add the API key in backend/.env">{t.needs === "provider" ? "needs DataForSEO" : "needs AI key"}</span>}
+                        {!ready(t.needs) && <span className="rounded-full bg-amber-100 px-2 text-[10px] font-semibold text-amber-800" title="Not set up yet">{t.needs === "provider" ? "needs search data" : "needs AI setup"}</span>}
                       </span>
                     </div>
                     <p className="mt-1 text-sm text-slate-600">{t.desc}</p>

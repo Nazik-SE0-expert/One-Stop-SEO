@@ -148,7 +148,7 @@ export default function SiteHeader() {
                       <Link href="/#pipeline" onClick={close} className="mt-2 block text-xs text-sky-300 hover:text-white">How the agents work</Link>
                     </div>
                   </div>
-                  <p className="mt-4 border-t border-white/10 pt-3 text-xs text-slate-500">Every figure is labelled Measured, Provider, AI-generated or Rule-based. Nothing is estimated when a source is missing.</p>
+                  <p className="mt-4 border-t border-white/10 pt-3 text-xs text-slate-500">Every figure is labelled Checked live, Market data, AI-written or Estimate. Missing data is shown as unavailable, never made up.</p>
                 </div>
               )}
             </div>

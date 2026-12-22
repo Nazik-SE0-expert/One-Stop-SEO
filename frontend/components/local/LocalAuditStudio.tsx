@@ -68,7 +68,7 @@ const SIGNALS: Record<string, string> = { https: "Secure (https)", title_mention
   phone_on_page: "Phone number on the page", mobile_viewport: "Mobile viewport", meta_description: "Meta description", single_h1: "Exactly one H1" };
 const SECTION_NAMES: Record<string, string> = { gbp: "Business Profile", website: "Website SEO", pagespeed: "Performance", competitors: "Competitors",
   keywords: "Keyword coverage", areas: "Target areas", location: "Map location", ai: "AI recommendations" };
-const LABEL_TEXT: Record<string, string> = { measured: "Measured", provider: "Provider data", heuristic: "Rule-based", ai: "AI", owner: "Owner-provided" };
+const LABEL_TEXT: Record<string, string> = { measured: "Checked live", provider: "Market data", heuristic: "Estimate", ai: "AI-written", owner: "From you" };
 const STATUS_TONE: Record<string, string> = { complete: "bg-emerald-400/15 text-emerald-200 border-emerald-400/30", partial: "bg-amber-400/15 text-amber-100 border-amber-400/30",
   incomplete: "bg-orange-500/15 text-orange-200 border-orange-400/30", failed: "bg-rose-500/15 text-rose-200 border-rose-400/30" };
 const RETRYABLE = ["pagespeed", "competitors", "areas", "keywords", "ai"];
@@ -349,7 +349,7 @@ function Progress({ a, onHide }: { a: Audit; onHide?: () => void }) {
     <WorkingStage title="Local SEO audit in progress" subject={`${a.business_name}${a.website ? ` · ${a.website}` : ""}`} steps={steps}
       now={steps.filter((x) => x.status === "running").map((x) => x.label).join(" · ") || undefined}
       startedAt={a.created_at} onHide={onHide} hideLabel="Show the form and history"
-      footnote="Usually 2–5 minutes. Each step lights up when it really finishes; you can start another audit meanwhile." />
+      footnote="Usually 2–5 minutes. Each step lights up as soon as it is finished." />
   );
 }
 
@@ -459,7 +459,7 @@ function SpeedTab({ r, retry }: { r: Result; retry: (s: string) => void }) {
     <Glass>
       <SectionHead title="Speed & Core Web Vitals (mobile)" s={ps} retry={() => retry("pagespeed")} />
       {ps.status !== "ok" ? <Unavailable s={ps} retry={() => retry("pagespeed")} /> : (<>
-        {ps.fallback_note && <p className="mb-3 rounded-lg bg-slate-950/50 p-2 text-[11px] text-slate-400">Measured with a local Lighthouse run because: {ps.fallback_note}</p>}
+        {ps.fallback_note && <p className="tech mb-3 rounded-lg bg-slate-950/50 p-2 text-[11px] text-slate-400">Measured with a local Lighthouse run because: {ps.fallback_note}</p>}
         {ps.caution && <p className="mb-3 rounded-lg bg-amber-500/10 p-2 text-[11px] text-amber-100">{ps.caution}</p>}
         <div className="space-y-2.5">{Object.entries(ps.scores || {}).map(([k, v]) => (
           <div key={k}><div className="mb-1 flex justify-between text-xs text-slate-300"><span className="capitalize">{k.replace(/-/g, " ")}</span><span className="tabular-nums">{v ?? "–"}/100 · {band(v ?? null).word}{ps.desktop?.scores?.[k] != null ? ` · desktop ${ps.desktop.scores[k]}` : ""}</span></div>
@@ -629,13 +629,13 @@ function ReviewsTab({ r }: { r: Result }) {
         <h3 className="mb-3 text-base font-semibold text-white">Backlinks & citations</h3>
         <ul className="space-y-1.5 text-xs text-slate-300">
           <li>{c.status === "ok" ? (c.you_on_map ? "✓ Listed on the open map sources (a citation)" : "✕ Not found on the open map sources") : "○ Map listing not checked (no location)"}</li>
-          <li>○ Backlinks and referring domains: not measured here. Free options: Google Search Console (Links report) and Bing Webmaster Tools for a site you own; DataForSEO (paid) for any site.</li>
-          <li>○ Directory citations (Bing Places, Apple Business Connect, Yelp, local directories): check them by hand; there is no free API that lists them.</li>
+          <li>○ Backlinks and referring domains: not measured in this audit.</li>
+          <li>○ Directory listings (Bing Places, Apple Business Connect, Yelp, local directories): check them by hand.</li>
         </ul>
       </Glass>
       <Glass className="lg:col-span-2">
         <h3 className="mb-2 text-base font-semibold text-white">Local rank tracking</h3>
-        <p className="text-xs text-slate-400">{c.rankings_note || "Google Maps positions are not measured in this audit."} Your top local searches are listed in the Keywords tab; track them monthly in the Local Rank Grid (needs DataForSEO) or in Search Console for your own site.</p>
+        <p className="text-xs text-slate-400">{c.rankings_note || "Google Maps positions are not measured in this audit."} Your top local searches are listed in the Keywords tab; track them monthly in the Local Rank Grid.</p>
       </Glass>
     </div>
   );
@@ -768,7 +768,7 @@ function Results({ a, onDelete, onRetry, onRerun }: { a: Audit; onDelete: () => 
 
       <nav className="sticky top-0 z-10 -mx-1 overflow-x-auto rounded-xl border border-white/10 bg-[#0a1024]/90 p-1 backdrop-blur" aria-label="Audit sections">
         <div className="flex min-w-max gap-1">{TABS.map(([k, l]) => (
-          <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${tab === k ? "bg-gradient-to-r from-sky-500/40 to-violet-500/40 text-white" : "text-slate-400 hover:text-white"}`}>
+          <button key={k} onClick={() => setTab(k)} className={`${k === "sources" ? "tech " : ""}rounded-lg px-3 py-1.5 text-xs font-medium transition ${tab === k ? "bg-gradient-to-r from-sky-500/40 to-violet-500/40 text-white" : "text-slate-400 hover:text-white"}`}>
             {l}{k !== "overview" && st?.sections && ({ website: "website", speed: "pagespeed", competitors: "competitors", keywords: "keywords", areas: "areas", ai: "ai" } as Record<string, string>)[k] &&
               st.sections[({ website: "website", speed: "pagespeed", competitors: "competitors", keywords: "keywords", areas: "areas", ai: "ai" } as Record<string, string>)[k]] !== "ok" ? <span className="ml-1 text-amber-300">•</span> : null}
           </button>))}</div>
@@ -868,9 +868,9 @@ export default function LocalAuditStudio() {
               Live research engine
             </div>
             <h1 className="la-title text-3xl font-semibold tracking-tight sm:text-4xl">Local SEO Research &amp; Audit</h1>
-            <p className="mt-2 max-w-2xl text-sm text-slate-400">Website, speed, Business Profile, nearby competitors, local keywords, target areas, AI recommendations and a 30/60/90-day plan. Real data only: anything a source can&apos;t provide is marked unavailable, and the audit says how complete it is.</p>
+            <p className="mt-2 max-w-2xl text-sm text-slate-400">Website, speed, Business Profile, nearby competitors, local keywords, target areas, AI recommendations and a 30/60/90-day plan. Real data only: anything that can&apos;t be checked is marked unavailable, and the audit says how complete it is.</p>
           </div>
-          <div className="flex flex-wrap gap-2 text-[11px]">
+          <div className="tech flex flex-wrap gap-2 text-[11px]">
             {["Website crawler", "PageSpeed + Lighthouse", "OpenStreetMap", "Google suggestions", "AI (evidence only)"].map((s) => <span key={s} className="rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-slate-300">{s}</span>)}
           </div>
         </header>
@@ -912,11 +912,11 @@ export default function LocalAuditStudio() {
             </Glass>
             <Glass className="p-4 text-[11px] leading-relaxed text-slate-400">
               <h3 className="mb-1 text-sm font-semibold text-white">How to read the labels</h3>
-              <p><Tag label="measured" /> read or tested by One-Stop SEO itself.</p>
-              <p className="mt-1"><Tag label="provider" /> from Google PageSpeed, OpenStreetMap, Google suggestions or another API.</p>
+              <p><Tag label="measured" /> checked directly on the website.</p>
+              <p className="mt-1"><Tag label="provider" /> from search, map and speed data.</p>
               <p className="mt-1"><Tag label="owner" /> details you typed in from your own profile.</p>
-              <p className="mt-1"><Tag label="heuristic" /> our documented rules and checklist scoring.</p>
-              <p className="mt-1"><Tag label="ai" /> written by an AI model from this audit&apos;s evidence only.</p>
+              <p className="mt-1"><Tag label="heuristic" /> scored with our rules and checklist.</p>
+              <p className="mt-1"><Tag label="ai" /> written by AI from this audit&apos;s findings only.</p>
               <p className="mt-2">Scores are One-Stop SEO&apos;s own, not Google metrics. Sections without data are left out of the overall score, and the status badge says how complete the audit is.</p>
             </Glass>
           </aside>

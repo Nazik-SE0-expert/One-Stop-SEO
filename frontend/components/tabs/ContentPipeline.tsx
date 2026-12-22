@@ -144,6 +144,9 @@ const KEY_HELP: Record<string, string> = {
   ollama: "start Ollama (ollama serve)", anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY",
 };
 
+// feature notes that name a data service or a method are technical details (hidden unless turned on in Settings)
+const TECH_NOTE = /Autocomplete|DataForSEO|Serper|DuckDuckGo|Surfer|SURFER|JSON-LD|crawled|answer-first|Google \(/;
+
 function minutes(writer: string, words: number) {
   if (writer === "ollama") return `about ${Math.round(words / 90)}–${Math.round(words / 70)} minutes on this computer`;
   if (["groq", "cerebras"].includes(writer)) return `about ${Math.max(2, Math.round(words / 900))}–${Math.max(4, Math.round(words / 450))} minutes (free-tier rate limits can add waits)`;
@@ -328,8 +331,8 @@ export function ResearchWriteCard({ project, onDone, onOpen }: { project: Projec
                 <Field label="Page URL to rewrite" hint="Your own page; robots.txt is respected."><input className={inputCls} value={f.rewrite_url} onChange={set("rewrite_url")} placeholder="https://yoursite.com/page" /></Field>
                 <Field label="…or paste the existing text"><textarea className={inputCls} rows={3} value={f.rewrite_text} onChange={set("rewrite_text")} /></Field>
               </div>)}
-            <div className="mt-4 text-sm font-medium text-slate-700">AI Writer</div>
-            <div className="mt-1 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{WRITERS.map((w) => (
+            <div className="tech mt-4 text-sm font-medium text-slate-700">AI Writer</div>
+            <div className="tech mt-1 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{WRITERS.map((w) => (
               <Radio key={w.key} checked={active === w.key} disabled={!pv[w.key]} onChange={() => setWriter(w.key)}
                 label={w.label} hint={pv[w.key] ? w.note : `set ${KEY_HELP[w.key]}`} />))}</div>
           </Step>
@@ -339,7 +342,7 @@ export function ResearchWriteCard({ project, onDone, onOpen }: { project: Projec
               <li key={name} className="flex items-start gap-2 rounded-md border border-slate-100 px-3 py-2 text-sm">
                 <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${on ? "bg-green-500" : "bg-slate-300"}`} />
                 <span><span className={on ? "text-slate-800" : "text-slate-500"}>{name}</span>
-                  {note && <span className="block text-xs text-slate-500">{note}</span>}</span>
+                  {note && <span className={`block text-xs text-slate-500 ${TECH_NOTE.test(note) ? "tech" : ""}`}>{note}</span>}</span>
               </li>))}</ul>
             {st?.surfer?.enabled && (
               <label className="mt-2 flex items-center gap-2 text-sm text-slate-700">
@@ -384,10 +387,11 @@ export function ResearchWriteCard({ project, onDone, onOpen }: { project: Projec
               ["Tone", f.tone], ["Audience", f.audience], ["Writer", WRITERS.find((w) => w.key === active)?.label ?? "none"],
               ["Internal links", f.website ? "from your website" : "no website"], ["Search results", serp],
             ].map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-3 py-1.5"><dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-800">{v}</dd></div>))}</dl>
+              <div key={k} className={`flex justify-between gap-3 py-1.5 ${k === "Writer" || k === "Search results" ? "tech" : ""}`}><dt className="text-slate-500">{k}</dt><dd className="text-right font-medium text-slate-800">{v}</dd></div>))}</dl>
             {!writerOk && st && (
               <p className="mt-3 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900">
-                No AI writer is available{writer ? ` (${WRITERS.find((w) => w.key === writer)?.label})` : ""}. Add a free key in backend/.env: {KEY_HELP.groq} or {KEY_HELP.gemini}, then restart the backend. Without one you get the researched structure with [WRITE] notes.</p>)}
+                AI writing is not set up yet, so you get the researched structure with [WRITE] notes to fill in.
+                <span className="tech"> No AI writer is available{writer ? ` (${WRITERS.find((w) => w.key === writer)?.label})` : ""}. Add a free key in backend/.env: {KEY_HELP.groq} or {KEY_HELP.gemini}, then restart the backend.</span></p>)}
             {writerOk && <p className="mt-3 text-xs text-slate-500">Estimated time: {minutes(active, (minW + maxW) / 2)}. You can leave this page and come back.</p>}
             <button disabled={starting || !f.keyword.trim() || (rewrite && !f.rewrite_text.trim() && !f.rewrite_url.trim())}
               onClick={async () => {
@@ -446,7 +450,7 @@ export function ResearchView({ projectId }: { projectId: number }) {
         {(o.warnings?.length ?? 0) > 0 && (
           <div className="rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
             <b>Why this run has little data:</b><ul className="ml-5 list-disc">{o.warnings!.map((w) => <li key={w}>{w}</li>)}</ul></div>)}
-        <Collapsible title="Sources: model, date and status of every response" defaultOpen>
+        <div className="tech"><Collapsible title="Sources: model, date and status of every response" defaultOpen>
           <table className="w-full text-xs">
             <thead><tr className="border-b text-left text-slate-500"><th className="py-1">Source</th><th>Model / endpoint</th><th>Retrieved</th><th>Status</th><th>Note</th></tr></thead>
             <tbody>{o.sources_status.map((s) => (
@@ -456,7 +460,7 @@ export function ResearchView({ projectId }: { projectId: number }) {
                 <td><Pill value={s.status} /></td><td className="text-slate-500">{s.note}</td></tr>))}</tbody>
           </table>
           <p className="mt-2 text-xs text-slate-500">Raw responses are stored with each run (result type content_research_raw), because AI answers change between runs.</p>
-        </Collapsible>
+        </Collapsible></div>
         <Collapsible title={<>Search intent <DataLabel label="heuristic" /></>}>
           <p><b>Primary:</b> {o.search_intent.primary} · <b>Secondary:</b> {o.search_intent.secondary}</p>
           <ul className="ml-5 list-disc text-slate-600">{o.search_intent.evidence.map((e, i) => <li key={i}>{e}</li>)}</ul>
@@ -483,7 +487,7 @@ export function ResearchView({ projectId }: { projectId: number }) {
           <div className="space-y-3">{o.llm_answers.map((a) => (
             <div key={a.source} className="rounded bg-slate-50 p-2">
               <div className="mb-1 flex flex-wrap items-center gap-2 text-xs"><b>{SOURCE_NAMES[a.source] ?? a.source}</b> <Pill value={a.status} />
-                <span className="font-mono">{a.model}</span> {a.status === "ok" && <span>{fmtDate(a.retrieved_at)}</span>}</div>
+                <span className="tech font-mono">{a.model}</span> {a.status === "ok" && <span>{fmtDate(a.retrieved_at)}</span>}</div>
               {a.status === "ok" ? (<>
                 <p className="max-h-48 overflow-auto whitespace-pre-wrap">{a.answer}</p>
                 <p className="mt-1 text-xs text-slate-600"><b>Sources:</b> {a.sources.map((s) => s.domain).join(", ") || "none cited"}</p></>)

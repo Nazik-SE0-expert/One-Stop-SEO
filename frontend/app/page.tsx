@@ -199,7 +199,7 @@ export default function Home() {
             </AgentCard>
 
             <AgentCard theme="yellow" icon="chart" title="Strategy agent" status="Planning" task="Building roadmap"
-              label="Labelled: AI-generated (rule-based fallback)">
+              label="Labelled: AI-written">
               <Panel>
                 <p className="text-xs font-semibold text-slate-200">Keyword clusters</p>
                 {[["emergency plumber", "transactional"], ["boiler repair cost", "commercial"], ["how to fix a leak", "informational"]].map(([k, intent]) => (
@@ -296,7 +296,7 @@ export default function Home() {
         <section id="safeguards" className="mx-auto grid max-w-7xl scroll-mt-24 gap-4 px-6 pb-16 md:grid-cols-3">
           {[
             ["shield", "You approve everything", "Agents only propose. Changes to your site and every campaign wait for your approval, with a backup and rollback."],
-            ["doc", "Every number has a source", "Results are labelled Measured, Provider or AI-generated. If a metric isn't available, it says so instead of guessing."],
+            ["doc", "Every number has a source", "Results are labelled Checked live, Market data, AI-written or Estimate. If a metric isn't available, it says so instead of guessing."],
             ["agents", "Consent-first marketing", "Email and WhatsApp campaigns only reach contacts who opted in, and unsubscribes are respected at send time."],
           ].map(([icon, title, text]) => (
             <div key={title} className="rounded-2xl border border-white/10 bg-slate-900/60 p-5">

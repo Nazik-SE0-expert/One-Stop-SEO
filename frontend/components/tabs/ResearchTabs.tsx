@@ -118,12 +118,12 @@ export function AuditTab({ project }: { project: Project }) {
             <Field label="Sitemap URL (optional)" hint="Used in addition to /sitemap.xml and robots.txt"><input className={inputCls} value={form.sitemap} onChange={(e) => setForm({ ...form, sitemap: e.target.value })} placeholder="https://example.com/page-sitemap.xml" /></Field>
           </div>
           <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={form.psi} onChange={(e) => setForm({ ...form, psi: e.target.checked })} />
-            Also test speed with Google PageSpeed (Core Web Vitals, mobile and desktop; sends the start URL to Google)</label>
+            Also test page speed (mobile and desktop)</label>
         </details>
         <ErrorText error={startErr} />
         <p className="mt-2 text-xs text-slate-500">{form.scope === "full"
-          ? "The whole-website check crawls every page it can reach from the home page and the sitemap (up to 1,000 pages or 15 minutes of crawling), then checks links, images, security and site settings and builds the report. Small sites take a few minutes, large ones up to about 20."
-          : "A quick check crawls the first 50 pages for at most 2 minutes, then runs the same checks."} The crawler identifies itself as OneStopSEO-Bot, respects robots.txt and Crawl-delay, slows down when a site asks it to, and only visits pages on this site.</p>
+          ? "Checks every page of the website (up to 1,000), its links, images, speed, security and settings, then gives you the full report. Small sites take a few minutes, large ones up to about 20."
+          : "Checks the first 50 pages, then gives you the report."}<span className="tech"> The crawler identifies itself as OneStopSEO-Bot, respects robots.txt and Crawl-delay, slows down when a site asks it to, and only visits pages on this site; crawling is limited to 15 minutes (whole website) or 2 minutes (quick check).</span></p>
       </Card>
 
       {running && (() => {
@@ -134,7 +134,7 @@ export function AuditTab({ project }: { project: Project }) {
         const counts = ll && ll.total > 0 && ll.step === "crawl" ? ` · ${ll.done} page${ll.done === 1 ? "" : "s"} crawled${ll.queued ? `, ${ll.queued} links waiting` : ""}` : "";
         return <WorkingStage title={form.scope === "full" || (live?.live?.total ?? 0) > 50 ? "Checking the whole website" : "Website audit in progress"}
           subject={form.url.trim()} steps={steps} now={ll ? `${ll.stage}${counts}` : undefined} startedAt={live?.started_at}
-          footnote="Every page, link and setting is really fetched and checked; the report is built from what was found." />;
+          footnote="Your report is built from what is actually found on the website." />;
       })()}
       {running && (
         <Card title={<span className="flex items-center gap-2"><span className="running-dot" /> {live?.live?.stage ?? "Waiting to start"}</span>}>
@@ -145,7 +145,7 @@ export function AuditTab({ project }: { project: Project }) {
           {lg && lg.nodes.length > 0
             ? <SiteGraph nodes={lg.nodes.map(([path, status, depth]) => ({ path, status, depth }))} edges={lg.edges} height={360} />
             : <p className="text-sm text-slate-500">The graph appears as soon as the first page is crawled.</p>}
-          <p className="mt-2 text-xs text-slate-500">Live from the crawler: every dot is a page actually fetched, every line a link found on it. Crawling stops after 2 minutes or at the page limit, whichever comes first.</p>
+          <p className="mt-2 text-xs text-slate-500">Your website taking shape: every dot is a page, every line a link between pages.</p>
         </Card>)}
       {s && !running && (finished || doneKey === 0) && (
         <div ref={reportRef} className="anim-in overflow-hidden rounded-2xl border border-violet-200 bg-gradient-to-br from-violet-50 via-white to-sky-50 p-5 shadow-sm">
@@ -178,7 +178,7 @@ export function AuditTab({ project }: { project: Project }) {
             sitemap {s.sitemap_found ? `found (${s.sitemap_urls ?? 0} URLs)` : "missing"}, {s.blocked_by_robots} URL(s) skipped by robots.txt
             {s.avg_response_ms != null && `, average response ${s.avg_response_ms} ms`}{s.ssl_days_left != null && `, SSL valid for ${s.ssl_days_left} more days`}
             {s.external_links_checked != null && `, ${s.external_links_checked} external links and ${s.images_checked} images checked`}
-            {!!s.skipped_by_pattern && `, ${s.skipped_by_pattern} URL(s) left out by your patterns`}{!!(s.not_checked_rate_limited?.pages || s.not_checked_rate_limited?.links) && `. The site rate-limited the crawler, so ${s.not_checked_rate_limited.pages} page(s) and ${s.not_checked_rate_limited.links} link(s) were not checked (not counted as errors)`}. {s.health_score_note}
+            {!!s.skipped_by_pattern && `, ${s.skipped_by_pattern} URL(s) left out by your patterns`}{!!(s.not_checked_rate_limited?.pages || s.not_checked_rate_limited?.links) && `. The site rate-limited the crawler, so ${s.not_checked_rate_limited.pages} page(s) and ${s.not_checked_rate_limited.links} link(s) were not checked (not counted as errors)`}. <span className="tech">{s.health_score_note}</span>
           </p>
         </div>
       )}
@@ -387,7 +387,7 @@ function SiteAnalysisCard({ a }: { a: SiteAnalysis }) {
               <td className={b.allowed ? "text-green-700" : "text-red-700"}>{b.allowed ? "Allowed" : "Blocked"} <span className="text-xs text-slate-400">({b.evidence})</span></td></tr>))}</tbody>
         </table>
         <p className="mt-2 text-xs text-slate-500">llms.txt: {a.llms_txt == null ? "not checked" : a.llms_txt ? "found" : "not found (optional proposal)"}. Blocking training bots is a business choice; blocking search bots keeps you out of AI answers.</p></div>)}
-      <p className="mt-3 text-xs text-slate-400">{a.pages_analysed} pages analysed. Method: {a.method}</p>
+      <p className="mt-3 text-xs text-slate-400">{a.pages_analysed} pages analysed.<span className="tech"> Method: {a.method}</span></p>
     </Card>
   );
 }
@@ -500,7 +500,7 @@ export function RoadmapTab({ project }: { project: Project }) {
         <div className="mt-3">
           <RunWorkflow projectId={project.id} workflow="roadmap" label="Generate roadmap" inputs={() => ({ goals })} onDone={res.reload} />
         </div>
-        <p className="mt-2 text-xs text-slate-500">Uses your latest audit, keyword, competitor, local SEO, GEO, backlink and monitoring results. Without an AI model, a rule-based plan is produced.</p>
+        <p className="mt-2 text-xs text-slate-500">Uses your latest audit, keyword, competitor, local SEO, GEO, backlink and monitoring results. </p>
       </Card>
       {r && (
         <>
