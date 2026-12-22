@@ -93,6 +93,9 @@ cd backend
 | `DATAFORSEO_LOGIN` + `DATAFORSEO_PASSWORD` | Keyword volume/CPC/difficulty/trends, competitor keyword gaps, top pages, the Google Maps local rank grid, competitor and prospect discovery | Metrics show as "unavailable"; Keyword Research falls back to AI ideas and local patterns without metrics; Competitor Analysis and the Rank Grid cannot run |
 | `SMTP_*` | Sending approved email campaigns and Monitoring alert emails | Approved campaigns are marked "manual_required"; alerts show only in the app |
 | `GEMINI_API_KEY`, `XAI_API_KEY`, `PERPLEXITY_API_KEY`, `GOOGLE_NL_API_KEY` (+ the Anthropic/OpenAI keys and DataForSEO) | Research sources for the content pipeline: Gemini with Google Search grounding, Grok web search, Perplexity Sonar, entity salience; Claude and ChatGPT web search use the existing keys | Each missing source is stored as "not configured"; the pipeline still crawls any URLs you supply |
+| Google sign-in (`GOOGLE_CLIENT_ID`/`SECRET`, redirect `http://localhost:3000/api/connections/google/callback`) + `GOOGLE_ADS_DEVELOPER_TOKEN`/`CUSTOMER_ID`, or the same in **Settings → Data connections** | Google Ads Keyword Planner: verified monthly volume, 12-month history, advertiser competition, bid range (never shown as difficulty). Search Console: your real queries, clicks, impressions, positions, cannibalization | Volume/CPC/trend show as unavailable; Search Console columns hidden; cannibalization falls back to titles/H1 of crawled pages |
+| `GEMINI_API_KEY` (free tier from Google AI Studio) | AI Search prompt ideas, entities, AI brief outlines (labelled AI-written) | Uses the main `LLM_PROVIDER`; without any AI, AI Search groups only collected phrases |
+| `BING_WEBMASTER_API_KEY` | Bing query stats for your own verified site | Bing columns unavailable |
 | `PAGESPEED_API_KEY` (optional) | Higher Google PageSpeed quota | PageSpeed still works at low volume when you tick it on an audit |
 | `MONITOR_SCHEDULER_ENABLED` (default true), `MONITOR_CHECK_INTERVAL_SECONDS` (default 300) | Background scheduler that runs monitoring for projects that switched it on | Monitoring runs only when you click it |
 
@@ -149,6 +152,19 @@ Backlink Checker (`/backlink-checker`). Every tool page has a project picker (`?
 Reports and the project workspace are linked from the dashboard.
 
 ### Keyword Research, Competitor Analysis and Local Rank Grid
+
+**Keyword Research v2** (`/keywords`): search configuration (keyword, website, country, city, language, Google/Bing,
+device, depth, business terms) → tabs **Overview** (totals, intent mix, keyword types, trend), **Keywords** (sortable,
+filterable table with column picker, pagination, multi-select, bulk save to lists, CSV/Excel), **AI Search** (prompt
+ideas per assistant, kept apart from measured data; no AI volumes are claimed), **Clusters** (intent + similarity + SERP
+overlap; merge, split, move, rename, page type, URL; saved per run), **Opportunities** (adjustable weights, factor
+breakdown; a relative score, not a ranking probability), **Research tools** (questions, long-tail, local, competitors,
+keyword gap, striking distance, SERP analysis, cannibalization, keyword → URL, topics and entities), **Lists** (named
+lists, primary/secondary roles, notes, target pages, CSV/Excel) and **History** (compare two sessions). Any keyword or
+cluster opens a **content brief** (page type, intent, H1, outline, questions, entities, internal links). Every value
+carries source, date, country, language and whether it is verified or an estimate. Data connections are managed in
+**Settings → Data connections** (encrypted per workspace, test, usage, disconnect); API calls are cached, rate-limited
+and retried.
 
 Standalone pages in the header, each with a project picker, run history, filters, sorting, CSV export and a
 "how each figure is produced" panel. The design follows the LocalFalcon review in `docs/LOCALFALCON_ANALYSIS.md`.

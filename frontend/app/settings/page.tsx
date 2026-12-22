@@ -8,6 +8,7 @@ import { useData } from "@/components/tabs/common";
 import { Shell } from "@/components/ui";
 import { when } from "@/components/research/Library";
 import { setTechShown, techShown } from "@/lib/techMode";
+import DataConnections from "@/components/settings/DataConnections";
 
 type Check = { group: string; name: string; status: "ok" | "error" | "configured" | "not_configured"; detail: string; used_for: string; ms: number | null };
 
@@ -50,6 +51,8 @@ export default function SettingsPage() {
           <span className="mt-2 inline-block text-sm font-medium text-violet-700">Open →</span>
         </Link>
       </section>
+
+      <DataConnections />
 
       <ConnectedFlows />
 

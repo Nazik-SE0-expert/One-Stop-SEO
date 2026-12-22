@@ -129,6 +129,36 @@ def clear_saved(project_id: int, list_id: int | None = None, user: User = Depend
     return {"ok": True}
 
 
+@router.get("/projects/{project_id}/saved-keywords/export.xlsx")
+def export_saved(project_id: int, list_id: int | None = None, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """One list as an Excel sheet. Empty cells = no data when the keyword was saved."""
+    import io
+
+    from fastapi.responses import StreamingResponse
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    get_owned_project(project_id, user, db)
+    _check_list(db, project_id, list_id)
+    name = db.get(KeywordList, list_id).name if list_id is not None else "Saved keywords"
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "".join(ch for ch in name if ch not in '[]:*?/\\')[:31] or "Keywords"
+    ws.append(["Keyword", "Role", "Search volume", "Volume source", "Difficulty", "CPC", "Intent", "Opportunity", "Target page", "Note", "Saved"])
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for k in db.scalars(_in_list(project_id, list_id).order_by(SavedKeyword.id)).all():
+        src = ((k.meta or {}).get("volume") or {}).get("source", "") if isinstance((k.meta or {}).get("volume"), dict) else ""
+        ws.append([k.phrase, k.role or "", k.volume, src, k.difficulty, k.cpc, k.intent, k.opportunity, k.target_url, k.note,
+                   k.added_at.strftime("%Y-%m-%d") if k.added_at else ""])
+    ws.column_dimensions["A"].width = 40
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = "".join(ch if ch.isalnum() else "-" for ch in name)[:60]
+    return StreamingResponse(buf, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                             headers={"Content-Disposition": f'attachment; filename="{fname}.xlsx"'})
+
+
 @router.get("/projects/{project_id}/site-urls")
 def site_urls(project_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Pages found by the latest Website Audit crawl (HTML pages that answered 200), to map keywords to."""

@@ -231,9 +231,16 @@ def test_cluster_edits_compare_export_and_lists(client):
     lists = client.get(f"/api/projects/{pid}/keyword-lists", headers=h).json()
     assert lists[0]["count"] == 1 and lists[1]["name"] == "Blog ideas" and lists[1]["count"] == 0
 
+    xl = client.get(f"{url}/export.xlsx", headers=h)
+    assert xl.status_code == 200 and xl.content[:2] == b"PK"
+    rows = list(load_workbook(BytesIO(xl.content)).active.iter_rows(values_only=True))
+    assert rows[0][0] == "Keyword" and rows[1][0] == "a b" and rows[1][1] == "secondary" and rows[1][2] is None  # no volume saved: empty
+    assert client.get(f"{url}/export.xlsx?list_id=999999", headers=h).status_code in (400, 404)
+
     other = register(client, "kwstudio-other@example.com")
     assert client.get(f"{base}/{rid}/clusters", headers=other).status_code == 404
     assert client.get(f"{url}?list_id={lst['id']}", headers=other).status_code in (403, 404)
+    assert client.get(f"{url}/export.xlsx", headers=other).status_code in (403, 404)
 
 
 def test_brief_uses_research_and_labels_sources(client, monkeypatch):
