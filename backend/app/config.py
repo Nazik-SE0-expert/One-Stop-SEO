@@ -132,6 +132,21 @@ class Settings(BaseSettings):
     keyword_embeddings: bool = True  # Sentence Transformers for semantic keyword clustering when installed
     crawler_engine: str = "builtin"  # "builtin" or "scrapy" (Scrapy runs in its own process with AutoThrottle)
 
+    # AI SEO CEO (research, monitoring and advice only; it never changes the platform).
+    # Its own intelligence database. Empty: a SQLite file next to the app (ceo_intel.db).
+    ceo_database_url: str = ""
+    # How the CEO reads the platform. Empty: DATABASE_URL, opened read-only (SQLite mode=ro; PostgreSQL read-only
+    # transactions). Best: a PostgreSQL role that only has SELECT (see docs/AI_CEO.md).
+    ceo_platform_read_url: str = ""
+    ceo_admin_emails: str = ""  # comma-separated; these users (and is_admin users) can open the Command Center
+    ceo_worker_embedded: bool = True  # run the CEO worker inside the API process (False when a separate worker runs)
+    ceo_ai_review: bool = False  # also ask the configured AI model for content reviews and summaries (uses quota)
+    ceo_user_agent: str = "OneStopSEO-CEO/1.0 (+research reader; respects robots.txt)"
+    github_token: str = ""  # optional; raises the GitHub API limit from 60 to 5,000 requests an hour
+    telegram_bot_token: str = ""  # optional Telegram alerts (create a bot with @BotFather)
+    telegram_chat_id: str = ""
+    ceo_alert_email: str = ""  # where CEO alert emails go (uses the SMTP settings above)
+
     @property
     def llm_enabled(self) -> bool:
         if self.llm_provider == "anthropic":

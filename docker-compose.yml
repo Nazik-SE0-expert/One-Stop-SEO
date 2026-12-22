@@ -1,9 +1,11 @@
-# Production-like stack: PostgreSQL + FastAPI backend + Next.js frontend.
+# Production-like stack: PostgreSQL + FastAPI backend + AI CEO worker + Next.js frontend.
 #   1. cp .env.example .env            (set POSTGRES_PASSWORD)
 #   2. cp backend/.env.example backend/.env   (set SECRET_KEY and any API keys you have)
 #   3. docker compose up --build       ->  http://localhost:3000
 # Background jobs run inside the backend process; their state is stored in PostgreSQL and interrupted jobs
 # resume after a restart (RESUME_INTERRUPTED_JOBS). See DECISIONS.md D16 for why there is no Redis service.
+# The AI CEO runs in its own container (ceo-worker) so research continues 24/7 independently of the web server;
+# it reads the platform through the SELECT-only ceo_reader role and writes only to onestopseo_ceo (docs/AI_CEO.md).
 services:
   db:
     image: postgres:17-alpine
@@ -11,8 +13,10 @@ services:
       POSTGRES_DB: onestopseo
       POSTGRES_USER: onestopseo
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example)}
+      CEO_READER_PASSWORD: ${CEO_READER_PASSWORD:?Set CEO_READER_PASSWORD in .env (copy .env.example)}
     volumes:
       - pgdata:/var/lib/postgresql/data
+      - ./deploy/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U onestopseo -d onestopseo"]
       interval: 5s
@@ -26,11 +30,34 @@ services:
     environment:
       DATABASE_URL: postgresql+pg8000://onestopseo:${POSTGRES_PASSWORD}@db:5432/onestopseo
       CORS_ORIGINS: ${PUBLIC_APP_URL:-http://localhost:3000}
+      CEO_WORKER_EMBEDDED: "false"
+      CEO_DATABASE_URL: postgresql+pg8000://onestopseo:${POSTGRES_PASSWORD}@db:5432/onestopseo_ceo
+      CEO_PLATFORM_READ_URL: postgresql+pg8000://ceo_reader:${CEO_READER_PASSWORD}@db:5432/onestopseo
     ports:
       - "8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    restart: unless-stopped
+
+  ceo-worker:
+    build: ./backend
+    command: ["python", "-m", "app.ceo.worker"]
+    env_file: backend/.env
+    environment:
+      DATABASE_URL: postgresql+pg8000://ceo_reader:${CEO_READER_PASSWORD}@db:5432/onestopseo
+      CEO_DATABASE_URL: postgresql+pg8000://onestopseo:${POSTGRES_PASSWORD}@db:5432/onestopseo_ceo
+      CEO_PLATFORM_READ_URL: postgresql+pg8000://ceo_reader:${CEO_READER_PASSWORD}@db:5432/onestopseo
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.ceo.healthcheck"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
     restart: unless-stopped
 
   frontend:

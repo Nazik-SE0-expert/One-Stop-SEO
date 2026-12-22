@@ -8,6 +8,7 @@ row counts are compared at the end. Refuses to run when the PostgreSQL tables al
 from __future__ import annotations
 
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -43,6 +44,12 @@ def main(src_url: str, dst_url: str) -> int:
         for t in tables:
             cols = [c for c in t.columns if c.name in src_cols[t.name]]
             rows = [dict(r._mapping) for r in s.execute(select(*cols))]
+            # SQLite keeps datetimes without a timezone; the app wrote them in UTC. Mark them as UTC, or PostgreSQL
+            # would read them as its own local time and shift every date.
+            for r in rows:
+                for k, v in r.items():
+                    if isinstance(v, datetime) and v.tzinfo is None:
+                        r[k] = v.replace(tzinfo=timezone.utc)
             for i in range(0, len(rows), 500):
                 d.execute(t.insert(), rows[i:i + 500])
             report.append((t.name, len(rows)))

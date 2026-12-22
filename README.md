@@ -105,6 +105,7 @@ cd backend
 - [Decisions](DECISIONS.md)
 - [Progress](PROGRESS.md)
 - [Free services](docs/FREE_SERVICES.md)
+- [AI SEO CEO (read-only research and monitoring agent)](docs/AI_CEO.md)
 
 ### Run the tests
 
@@ -300,6 +301,24 @@ Task statuses: `queued`, `running`, `awaiting_approval`, `completed`, `failed` (
 - Approved changes to **generated** pages are backed up, applied, validated (the field holds the new value, the page renders, exactly one H1) and rolled back automatically if validation fails. The user can also roll back by hand.
 - Approved changes to **external** sites are marked `manual_required`, because no CMS integration exists yet.
 - Campaigns are re-checked for consent and unsubscribes at send time.
+
+### AI SEO CEO (`/ceo`)
+
+A read-only agent runs around the clock and watches several things:
+- the platform's own runs (keyword, content and audit quality, failures, module health);
+- Google's official update channels and third-party SEO news;
+- competitors' public sites and open-source SEO projects.
+
+It writes prioritised findings, alerts (in-app, email, Telegram) and daily, weekly and monthly reports to its own database.
+
+It **cannot change the tool**. Five things stop it:
+1. a SELECT-only database role;
+2. read-only sessions;
+3. a statement filter;
+4. a session that refuses to save;
+5. tests that fingerprint every platform table before and after it runs.
+
+Approving a recommendation only records the decision. Only the owner can open it: an admin or `CEO_ADMIN_EMAILS`. See [docs/AI_CEO.md](docs/AI_CEO.md).
 
 ## Not implemented yet (future iterations)
 

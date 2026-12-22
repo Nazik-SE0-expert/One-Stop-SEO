@@ -57,6 +57,8 @@ def test_every_project_route_hides_foreign_data(client):
         params = ID_PARAM.findall(path)
         if not params or path.startswith(("/api/orgs", "/api/connections")):  # act on the caller's own workspace
             continue
+        if path.startswith("/api/ceo"):  # platform-owner only (403 for everyone else): test_ceo_readonly.py
+            continue
         if not set(params) <= set(ids):
             raise AssertionError(f"New id parameter in {path}: add it to this test")
         url = ID_PARAM.sub(lambda m: str(ids[m.group(1)]), path)

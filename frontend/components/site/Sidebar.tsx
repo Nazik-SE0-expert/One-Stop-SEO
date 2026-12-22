@@ -35,6 +35,8 @@ export const MORE_ITEMS: NavItem[] = [
   { href: "/reports", label: "Reports", icon: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5" },
   { href: "/team", label: "Team & Workspaces", icon: "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM22 19v-1a4 4 0 0 0-3-3.9M16 4.1a3 3 0 0 1 0 5.8" },
 ];
+const CEO_ITEM: NavItem = { href: "/ceo", label: "AI SEO CEO", hint: "Command Center · alerts",
+  icon: "M12 3l2.5 5 5.5.8-4 3.9.9 5.5L12 15.6 7.1 18.2 8 12.7 4 8.8l5.5-.8z" };
 const LOGIN_ICON = "M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3";
 
 
@@ -47,6 +49,12 @@ export default function Sidebar() {
   const router = useRouter();
   const { signedIn, name } = useSession();
   const [open, setOpen] = useState(false);
+  const [ceo, setCeo] = useState<{ allowed: boolean; unread?: number } | null>(null);
+
+  useEffect(() => {  // the AI CEO entry is shown to the platform owner only
+    if (!signedIn) return;
+    api.get<{ allowed: boolean; unread?: number }>("/api/ceo/access").then(setCeo).catch(() => setCeo(null));
+  }, [signedIn, path]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -91,6 +99,11 @@ export default function Sidebar() {
         {account}
         <div className="my-2 border-t border-white/5" />
         {NAV_ITEMS.map((n) => item(n))}
+        {signedIn && ceo?.allowed && (
+          <div className="relative">
+            {item(CEO_ITEM)}
+            {!!ceo.unread && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-red-600 px-1.5 text-[11px] font-semibold text-white" aria-label={`${ceo.unread} new critical or high findings`}>{ceo.unread > 99 ? "99+" : ceo.unread}</span>}
+          </div>)}
         <button onClick={() => setMoreOpen(!showMore)} aria-expanded={showMore}
           className="mt-3 flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 hover:text-slate-300">
           More tools <span className={`transition-transform ${showMore ? "rotate-90" : ""}`}>›</span>

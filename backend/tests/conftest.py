@@ -27,6 +27,10 @@ os.environ["RESUME_INTERRUPTED_JOBS"] = "false"  # tests resume explicitly
 os.environ["ALLOW_PRIVATE_CRAWL"] = "true"  # the test site runs on localhost
 os.environ["CRAWL_RENDER_JS"] = "false"  # tests that need a browser switch it on themselves
 os.environ["KEYWORD_EMBEDDINGS"] = "false"  # deterministic lexical clustering; no model download in tests
+os.environ["CEO_DATABASE_URL"] = f"sqlite:///{_tmp}/ceo_test.db"  # the AI CEO's own database, separate from the platform
+os.environ["CEO_WORKER_EMBEDDED"] = "false"  # tests run CEO jobs explicitly
+os.environ["CEO_AI_REVIEW"] = "false"
+os.environ["CEO_PLATFORM_READ_URL"] = ""  # read the test platform database, never a URL from the developer's .env
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
