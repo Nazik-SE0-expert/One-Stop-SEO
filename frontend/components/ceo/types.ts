@@ -5,7 +5,7 @@ export type Finding = {
   problem: string; impact: string; recommendation: string; guidance: string; expected_benefit: string; verification: string;
   difficulty: string; priority: Priority; confidence: number; confidence_note: string;
   basis: "measured" | "official" | "third_party" | "rule" | "ai"; sources: { url: string; title: string; published?: string | null; source?: string }[];
-  status: "new" | "reviewed" | "saved" | "dismissed"; decision: "" | "accepted" | "rejected" | "deferred"; decision_note: string;
+  status: "new" | "reviewed" | "saved" | "dismissed" | "resolved"; decision: "" | "accepted" | "rejected" | "deferred"; decision_note: string;
   decided_at: string | null; occurrences: number; first_seen: string; last_seen: string; published_at: string | null;
 };
 
@@ -39,7 +39,11 @@ export type ApiRow = { name: string; purpose: string; cost: string; quota: strin
   calls: number; errors: number; last_ok_at: string | null; last_error: string; state: string; url?: string };
 
 export type ReportMeta = { id: number; kind: string; title: string; period_start: string; period_end: string; created_at: string };
-export type ReportSection = { heading: string; text: string; items: (Partial<Finding> & { url?: string; source?: string; official?: boolean; published?: string | null })[] };
+export type ReportSection = {
+  heading: string; text?: string; table?: (string | number)[][];
+  items: (Partial<Finding> & { url?: string; source?: string; official?: boolean; published?: string | null; text?: string })[];
+};
+export const REPORT_KIND: Record<string, string> = { daily: "Daily", weekly: "Weekly", monthly: "Monthly", maintenance: "Database maintenance" };
 export type Report = ReportMeta & { sections: ReportSection[]; markdown: string };
 
 export type ChatTurn = { id?: number; question: string; answer: string; basis: string; cited: string[]; at?: string };

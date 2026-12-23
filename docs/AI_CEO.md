@@ -50,10 +50,19 @@ verification, difficulty, confidence, a **basis** (measured / official / third_p
 (Accept / Defer / Reject, which is recorded only). A fingerprint de-duplicates findings. Repeats raise the
 occurrence count and can escalate the priority, unless the finding was dismissed.
 
+When the CEO re-checks and the problem is gone, it marks the finding **resolved** and notes the evidence.
+Resolved findings leave the alert and recommendation lists. If the problem returns, the same finding re-opens.
+The hourly health job also re-syncs the CEO's copy of each run's time from the platform, so corrections made
+to platform data carry through.
+
 ## 4. Command Center (`/ceo`)
 
 The tabs are Overview, Alerts, Recommendations, Tool health, Keyword checks, Content checks, Competitors,
-Research, Reports, Chat and Settings (alerts, jobs, data sources). The page appears in the sidebar only for its
+Research, Reports, Chat and Settings (alerts, jobs, data sources).
+
+Reports also hold **Database maintenance** records: work a person did on the platform data, such as the
+2026-12-23 timestamp correction (see `docs/DATABASE_MAINTENANCE.md`). They include the backup, scope, examples and
+re-measured checks. The CEO stores and shows them; it did not perform the work. The page appears in the sidebar only for its
 owner: a platform admin, or an email listed in `CEO_ADMIN_EMAILS`. Everyone else gets 403.
 
 CEO Chat answers only from stored records and cites them ([F12], [R3], [H], [A]). If the records don't cover a

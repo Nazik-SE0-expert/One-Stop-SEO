@@ -84,11 +84,12 @@ def _crosscheck(db, job):
 def _health(db, job):
     from . import monitor
     from .models import Setting
+    synced = monitor.resync_run_times(db)  # follow corrections made to platform run times
     h = monitor.module_health(db)
     row = db.get(Setting, "module_health") or Setting(key="module_health", value={})
     row.value = {"at": now().isoformat(), "modules": h}
     db.add(row)
-    return f"{len(h)} modules scored"
+    return f"{len(h)} modules scored" + (f"; {synced} run times re-synced from the platform" if synced else "")
 
 
 def _api_watch(db, job):

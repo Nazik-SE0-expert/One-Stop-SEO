@@ -58,7 +58,7 @@ def overview(_: User = Depends(ceo_user), db: Session = Depends(get_ceo_db)):
     last = max((j.last_run_at for j in jobs if j.last_run_at), default=None)
     open_q = db.query(Finding).filter(Finding.status.in_(["new", "saved"]))
     by_pri = dict(db.query(Finding.priority, func.count()).filter(Finding.status == "new").group_by(Finding.priority).all())
-    pending_rec = db.query(func.count(Finding.id)).filter(Finding.decision == "", Finding.status != "dismissed",
+    pending_rec = db.query(func.count(Finding.id)).filter(Finding.decision == "", Finding.status.notin_(F.CLOSED),
                                                          Finding.priority.in_(["P0", "P1", "P2"])).scalar()
     health = (db.get(Setting, "module_health") or Setting(value={})).value
     scored = [m for m in health.get("modules", []) if m.get("score") is not None]
@@ -89,9 +89,9 @@ def list_findings(category: str = "", priority: str = "", status: str = "", deci
                   db: Session = Depends(get_ceo_db)):
     qry = db.query(Finding)
     if view == "alerts":
-        qry = qry.filter(Finding.priority.in_(["P0", "P1"]), Finding.status != "dismissed")
+        qry = qry.filter(Finding.priority.in_(["P0", "P1"]), Finding.status.notin_(F.CLOSED))
     elif view == "recommendations":
-        qry = qry.filter(Finding.recommendation != "", Finding.status != "dismissed",
+        qry = qry.filter(Finding.recommendation != "", Finding.status.notin_(F.CLOSED),
                          Finding.category.notin_(["google", "industry"]) | Finding.priority.in_(["P0", "P1"]))
     if category:
         qry = qry.filter(Finding.category.in_(category.split(",")))
@@ -111,7 +111,7 @@ def list_findings(category: str = "", priority: str = "", status: str = "", deci
 
 
 class FindingPatch(BaseModel):
-    status: str | None = Field(default=None, pattern="^(new|reviewed|saved|dismissed)$")
+    status: str | None = Field(default=None, pattern="^(new|reviewed|saved|dismissed|resolved)$")
     decision: str | None = Field(default=None, pattern="^(|accepted|rejected|deferred)$")
     decision_note: str | None = Field(default=None, max_length=2000)
 
@@ -173,7 +173,7 @@ def evaluations(kind: str = "", limit: int = 50, _: User = Depends(ceo_user), db
 @router.get("/health")
 def health(_: User = Depends(ceo_user), db: Session = Depends(get_ceo_db)):
     h = (db.get(Setting, "module_health") or Setting(value={})).value
-    fails = db.query(Finding).filter(Finding.category.in_(["bug", "api"]), Finding.status != "dismissed") \
+    fails = db.query(Finding).filter(Finding.category.in_(["bug", "api"]), Finding.status.notin_(F.CLOSED)) \
         .order_by(Finding.last_seen.desc()).limit(20).all()
     return {"at": h.get("at"), "modules": h.get("modules", []), "method": "Per module, last 30 days: 60% success rate of "
             "finished runs + 40% share of CEO-checked runs without a high-severity issue (success rate only where the CEO "

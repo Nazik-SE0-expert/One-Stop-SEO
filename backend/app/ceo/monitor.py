@@ -11,7 +11,7 @@ from .checks import audit as audit_check
 from .checks import content as content_check
 from .checks import failures
 from .checks import keyword as keyword_check
-from .findings import New, record
+from .findings import New, record, resolve
 from .models import Evaluation, now
 
 SEVERITY_PRIORITY = {"high": "P1", "medium": "P2", "low": "P3"}
@@ -178,15 +178,34 @@ def aggregate_issues(db: Session, days: int = 14, min_runs: int = 2) -> int:
     return made
 
 
+def resync_run_times(db: Session) -> int:
+    """Keep the CEO's copy of each run's time (Evaluation.run_at) equal to the platform's, e.g. after the owner
+    corrected platform timestamps. Changes CEO records only. Returns how many were updated."""
+    real = {r["id"]: r["finished_at"] or r["created_at"] for r in platform.runs_since(400)}
+    n = 0
+    for e in db.query(Evaluation).filter(Evaluation.task_id.in_(list(real) or [0])):
+        t = _utc(real[e.task_id]) if real[e.task_id] else None
+        if t and e.run_at != t:
+            e.run_at = t
+            n += 1
+    if n:
+        db.commit()
+    return n
+
+
 def check_timestamps(db: Session) -> int:
     """Runs dated in the future mean stored times are wrong (e.g. a timezone lost when data was copied)."""
     runs = platform.runs_since(400)
     fut = [r for r in runs if r["created_at"] and r["created_at"] > now() + timedelta(minutes=5)]
-    if not fut:
+    if not fut:  # nothing dated in the future (any more): close an open finding, with the evidence
+        if resolve(db, "bug", "Platform data", "dated in the future",
+                   f"Resolved {now():%Y-%m-%d %H:%M} UTC: the CEO re-checked {len(runs)} runs and none is dated "
+                   "in the future."):
+            db.commit()
         return 0
     worst = max((r["created_at"] - now()).total_seconds() / 3600 for r in fut)
     _, is_new = record(db, New(
-        key=f"future-timestamps|{min(r['id'] for r in fut)}", category="bug", module="Platform data",
+        key="future-timestamps", category="bug", module="Platform data",
         title=f"{len(fut)} runs are dated in the future (up to {worst:.1f} h ahead)",
         finding=f"Run ids {min(r['id'] for r in fut)}–{max(r['id'] for r in fut)} have creation times later than now. Their "
                 "times (and those of older runs copied the same way) are shifted, so ‘x minutes ago’, history order and "

@@ -125,6 +125,7 @@ def _upgrade() -> None:
     with ceo_engine.begin() as c:
         c.execute(text("ALTER TABLE ceo_evaluations ALTER COLUMN method TYPE TEXT"))
         c.execute(text("ALTER TABLE ceo_findings ALTER COLUMN module TYPE VARCHAR(200)"))
+        c.execute(text("ALTER TABLE ceo_reports ALTER COLUMN kind TYPE VARCHAR(20)"))
 
 
 def get_ceo_db():

@@ -106,6 +106,7 @@ cd backend
 - [Progress](PROGRESS.md)
 - [Free services](docs/FREE_SERVICES.md)
 - [AI SEO CEO (read-only research and monitoring agent)](docs/AI_CEO.md)
+- [Database maintenance log](docs/DATABASE_MAINTENANCE.md)
 
 ### Run the tests
 

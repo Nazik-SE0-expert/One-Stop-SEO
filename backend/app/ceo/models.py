@@ -136,7 +136,7 @@ class Snapshot(CeoBase):
 class Report(CeoBase):
     __tablename__ = "ceo_reports"
     id: Mapped[int] = mapped_column(primary_key=True)
-    kind: Mapped[str] = mapped_column(String(10), index=True)  # daily | weekly | monthly
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # daily | weekly | monthly | maintenance
     period_start: Mapped[datetime] = mapped_column(UTC())
     period_end: Mapped[datetime] = mapped_column(UTC())
     title: Mapped[str] = mapped_column(String(200))

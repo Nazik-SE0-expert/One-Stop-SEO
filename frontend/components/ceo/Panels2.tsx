@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { FindingCard } from "./FindingCard";
 import { Loading, Note, useLoad } from "./Panels";
-import { ago, day, type ApiRow, type ChatTurn, type CompetitorRow, type Finding, type JobRow, type Report, type ReportMeta,
+import { ago, day, REPORT_KIND, type ApiRow, type ChatTurn, type CompetitorRow, type Finding, type JobRow, type Report, type ReportMeta,
   type SourceRow } from "./types";
 
 const input = "rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm";
@@ -134,7 +134,7 @@ export function ReportsPanel() {
           <ul className="max-h-[60vh] space-y-1 overflow-y-auto">{list.data.map((r) => (
             <li key={r.id}><button onClick={() => setOpenId(r.id)}
               className={`w-full rounded-lg px-3 py-2 text-left text-sm ${shown === r.id ? "bg-slate-900 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>
-              <span className="block font-medium capitalize">{r.kind}</span><span className="text-xs opacity-80">{day(r.period_end)}</span></button></li>))}</ul>)}
+              <span className="block font-medium">{REPORT_KIND[r.kind] ?? r.kind}</span><span className="text-xs opacity-80">{day(r.period_end)}</span></button></li>))}</ul>)}
       </aside>
       <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
         {!rep.data ? (shown ? <Loading /> : <Note>Pick a report.</Note>) : (
@@ -149,10 +149,18 @@ export function ReportsPanel() {
                 <h3 className="font-semibold text-slate-900">{i + 1}. {s.heading}</h3>
                 {s.text && <p className="mt-1 text-sm text-slate-700">{s.text}</p>}
                 {s.items.length > 0 && <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-slate-700">{s.items.map((it, n) => (
-                  <li key={n} className="[overflow-wrap:anywhere]">{it.url ? (
+                  <li key={n} className="[overflow-wrap:anywhere]">{it.text ? it.text : it.url ? (
                     <><a href={it.url} target="_blank" rel="noreferrer noopener" className="text-violet-700 hover:underline">{it.title}</a>
                       <span className="text-slate-500"> — {it.source}{it.official ? " (official)" : ""} {day(it.published)}</span></>)
                     : <><b>[{it.priority}] {it.title}</b> — {it.recommendation} <span className="text-slate-500">({it.confidence}%, {it.basis})</span></>}</li>))}</ul>}
+                {s.table && s.table.length > 1 && (
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="min-w-full text-left text-sm">
+                      <thead><tr className="border-b border-slate-200 text-xs uppercase text-slate-500">{s.table[0].map((h, k) => <th key={k} className="px-2 py-1.5 font-semibold">{h}</th>)}</tr></thead>
+                      <tbody>{s.table.slice(1).map((row, r) => (
+                        <tr key={r} className="border-b border-slate-100 last:border-0">{row.map((c, k) => <td key={k} className="px-2 py-1.5 text-slate-700 [overflow-wrap:anywhere]">{c}</td>)}</tr>))}</tbody>
+                    </table>
+                  </div>)}
               </div>))}</div>
           </>)}
       </section>

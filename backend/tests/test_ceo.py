@@ -188,3 +188,66 @@ def test_github_licence_notes():
     assert github.licence_note("MIT")[0] == "permissive"
     assert github.licence_note("AGPL-3.0")[0] == "copyleft"
     assert github.licence_note(None)[0] == "none"
+
+
+def test_timestamp_finding_resolves_itself_and_reopens_if_it_returns(db, monkeypatch):
+    from app.ceo import monitor
+    future = [{"id": 7, "created_at": now() + timedelta(hours=5), "task_type": "keyword_research"}]
+    monkeypatch.setattr(monitor.platform, "runs_since", lambda days: future)
+    assert monitor.check_timestamps(db) == 1
+    f = db.query(Finding).filter(Finding.title.contains("dated in the future")).one()
+    assert f.status == "new"
+    monkeypatch.setattr(monitor.platform, "runs_since", lambda days: [{**future[0], "created_at": now()}])
+    monitor.check_timestamps(db)
+    db.refresh(f)
+    assert f.status == "resolved" and "none is dated in the future" in f.decision_note
+    # resolved findings leave the alert list; a recurrence re-opens the same finding
+    monkeypatch.setattr(monitor.platform, "runs_since", lambda days: future)
+    monitor.check_timestamps(db)
+    db.refresh(f)
+    assert f.status == "new" and f.occurrences == 2 and "Re-opened" in f.decision_note
+
+
+def test_run_times_follow_corrections_on_the_platform(db, monkeypatch):
+    from app.ceo import monitor
+    from app.ceo.models import Evaluation
+    real = now() - timedelta(days=1)
+    db.add(Evaluation(kind="keyword", task_id=9101, result_id=9101, run_at=real + timedelta(hours=8), issues=[]))
+    db.commit()
+    monkeypatch.setattr(monitor.platform, "runs_since",
+                        lambda days: [{"id": 9101, "created_at": real, "finished_at": real.replace(tzinfo=None)}])
+    assert monitor.resync_run_times(db) == 1
+    e = db.query(Evaluation).filter(Evaluation.task_id == 9101).one()
+    assert e.run_at == real
+    assert monitor.resync_run_times(db) == 0  # idempotent
+
+
+def test_maintenance_report_is_stored_and_listed(client, db, monkeypatch):
+    from app.ceo import maintenance
+    from .conftest import register
+    r = maintenance.record(db, "Database maintenance: test", now() - timedelta(hours=1), now(), [
+        {"heading": "Values corrected", "text": "2 values", "table": [["Table", "Values"], ["tasks", 2]]},
+        {"heading": "Checks", "items": [{"text": "0 still shifted"}]}])
+    assert r.kind == "maintenance" and "| tasks | 2 |" in r.markdown and "- 0 still shifted" in r.markdown
+    h = register(client, "ceo-maint@example.com")
+    monkeypatch.setattr(settings, "ceo_admin_emails", "ceo-maint@example.com")
+    assert any(x["kind"] == "maintenance" for x in client.get("/api/ceo/reports", headers=h).json())
+    full = client.get(f"/api/ceo/reports/{r.id}", headers=h).json()
+    assert full["sections"][0]["table"][1] == ["tasks", 2]
+
+
+def test_timestamp_fix_only_corrects_exact_shifts():
+    import importlib.util
+    from datetime import datetime, timezone
+    from pathlib import Path
+    spec = importlib.util.spec_from_file_location(
+        "fix_ts", Path(__file__).resolve().parents[1] / "scripts" / "fix_migrated_timestamps.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    orig = "2026-12-22 19:50:55.744957"
+    base = datetime(2026, 12, 22, 19, 50, 55, 744957, tzinfo=timezone.utc)
+    assert mod.classify(orig, base) == "same"
+    assert mod.classify(orig, base + timedelta(hours=8)) == "shifted"
+    assert mod.classify(orig, base + timedelta(hours=8, seconds=1)) == "changed"  # edited since: leave alone
+    assert mod.classify(orig, base + timedelta(minutes=39)) == "changed"
+    assert mod.classify(None, None) == "null" and mod.classify(orig, None) == "changed"

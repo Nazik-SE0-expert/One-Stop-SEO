@@ -104,7 +104,7 @@ export function FindingsPanel({ view, intro }: { view: "alerts" | "updates" | "r
           <option value="">All priorities</option>{(["P0", "P1", "P2", "P3"] as Priority[]).map((p) => <option key={p} value={p}>{p}</option>)}</select>
         <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }} className={sel} aria-label="Status">
           <option value="new,saved,reviewed">Open</option><option value="new">New</option><option value="saved">Saved</option>
-          <option value="reviewed">Reviewed</option><option value="dismissed">Dismissed</option><option value="">Any status</option></select>
+          <option value="reviewed">Reviewed</option><option value="resolved">Resolved</option><option value="dismissed">Dismissed</option><option value="">Any status</option></select>
         {view === "recommendations" && <select value={decision} onChange={(e) => { setDecision(e.target.value); setPage(0); }} className={sel} aria-label="Decision">
           <option value="none">Awaiting decision</option><option value="accepted">Accepted</option><option value="deferred">Deferred</option>
           <option value="rejected">Rejected</option><option value="">Any decision</option></select>}

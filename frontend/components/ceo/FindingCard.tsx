@@ -50,7 +50,7 @@ export function FindingCard({ f, onChange, defaultOpen = false }: { f: Finding; 
 
   const btn = "rounded-md border px-2.5 py-1 text-xs font-medium disabled:opacity-50";
   return (
-    <article className={`rounded-xl border bg-white p-4 shadow-sm ${f.status === "dismissed" ? "opacity-60" : ""} ${f.priority === "P0" ? "border-red-300" : "border-slate-200"}`}>
+    <article className={`rounded-xl border bg-white p-4 shadow-sm ${f.status === "dismissed" || f.status === "resolved" ? "opacity-70" : ""} ${f.priority === "P0" ? "border-red-300" : "border-slate-200"}`}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <PriorityBadge p={f.priority} />
         <span className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700">{CATEGORY[f.category] ?? f.category}</span>
@@ -64,7 +64,8 @@ export function FindingCard({ f, onChange, defaultOpen = false }: { f: Finding; 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-500">
         <span title={f.confidence_note}>Confidence {f.confidence}%</span>
         <span>·</span><span title={BASIS[f.basis]}>{BASIS[f.basis]?.split(":")[0] ?? f.basis}</span>
-        {f.status !== "new" && <><span>·</span><span className="font-medium text-slate-700">{f.status}</span></>}
+        {f.status === "resolved" ? <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700" title="The CEO re-checked and the problem is gone">Resolved ✓</span>
+          : f.status !== "new" && <><span>·</span><span className="font-medium text-slate-700">{f.status}</span></>}
         {f.decision && <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-medium text-emerald-700">You: {f.decision}</span>}
         <button onClick={() => setOpen(!open)} className="ml-auto font-medium text-violet-700 hover:underline">{open ? "Less" : "Details"}</button>
       </div>

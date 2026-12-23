@@ -35,12 +35,28 @@ class New:
     published_at: datetime | None = None
 
 
+CLOSED = ("dismissed", "resolved")  # dismissed by the owner, or verified gone by the CEO
+
+
+def resolve(db: Session, category: str, module: str, title_contains: str, note: str) -> list[Finding]:
+    """Mark open findings of this category/module whose title contains the text as resolved (CEO records only)."""
+    out = []
+    for row in db.query(Finding).filter(Finding.category == category, Finding.module == module,
+                                        Finding.status.notin_(CLOSED)):
+        if title_contains in row.title:
+            row.status = "resolved"
+            row.decision_note = (row.decision_note + "\n" if row.decision_note else "") + note
+            out.append(row)
+    return out
+
+
 def fingerprint(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()[:64]
 
 
 def record(db: Session, f: New) -> tuple[Finding, bool]:
-    """Insert or refresh a finding. Returns (row, is_new). Never re-opens a finding the owner dismissed."""
+    """Insert or refresh a finding. Returns (row, is_new). Never re-opens a finding the owner dismissed;
+    a finding the CEO marked resolved is re-opened if the problem is seen again."""
     assert f.category in CATEGORIES, f.category
     assert f.priority in PRIORITIES, f.priority
     fp = fingerprint(f"{f.category}|{f.key}")
@@ -49,6 +65,10 @@ def record(db: Session, f: New) -> tuple[Finding, bool]:
         row.occurrences += 1
         row.last_seen = now()
         row.evidence = f.evidence or row.evidence  # latest evidence
+        if row.status == "resolved":  # it came back
+            row.status, row.notified = "new", {}
+            row.decision_note = (row.decision_note + "\n" if row.decision_note else "") + \
+                f"Re-opened {now():%Y-%m-%d %H:%M} UTC: the problem was seen again."
         if PRIORITY_RANK[f.priority] < PRIORITY_RANK[row.priority] and row.status != "dismissed":
             row.priority = f.priority  # it got worse: escalate (and allow one more alert)
             row.notified = {}
