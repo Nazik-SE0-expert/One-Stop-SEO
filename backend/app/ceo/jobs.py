@@ -19,6 +19,7 @@ from typing import Callable
 
 from sqlalchemy import or_, update
 
+from ..dberrors import is_connection_error
 from .db import CeoSession
 from .models import Heartbeat, Job, JobRun, now
 
@@ -187,17 +188,26 @@ def run_job(name: str, manual: bool = False) -> dict:
         except Exception as e:  # noqa: BLE001 - recorded, backed off, never crashes the worker
             db.rollback()
             job = db.get(Job, name)
-            job.failures = (job.failures or 0) + 1
             err = f"{type(e).__name__}: {e}"[:1500]
             job.last_error = err + "\n" + traceback.format_exc(limit=4)[-1500:]
-            job.last_status = "dead" if job.failures >= MAX_FAILURES else "failed"
-            status, summary = "failed", ""
-            log.warning("CEO job %s failed: %s", name, err)
+            if is_connection_error(e):
+                # the platform database was unreachable (restarting, stopped): not the job's fault, so it does not
+                # count towards "dead"; retried in 2 minutes
+                job.last_status, status, summary = "waiting", "waiting", ""
+                err = "Database unreachable - will retry: " + err
+                log.warning("CEO job %s waiting for the database: %s", name, err[:300])
+            else:
+                job.failures = (job.failures or 0) + 1
+                job.last_status = "dead" if job.failures >= MAX_FAILURES else "failed"
+                status, summary = "failed", ""
+                log.warning("CEO job %s failed: %s", name, err)
         secs = round(time.monotonic() - start, 2)
         job.runs = (job.runs or 0) + 1
         job.last_run_at, job.last_seconds = now(), secs
         if status == "ok":
             job.next_run_at = now() + timedelta(minutes=job.interval_minutes)
+        elif status == "waiting":
+            job.next_run_at = now() + timedelta(minutes=2)
         else:  # exponential back-off: 2, 4, 8 ... minutes, at most the normal interval
             job.next_run_at = now() + timedelta(minutes=min(job.interval_minutes, 2 ** job.failures))
         job.lease_until, job.lease_owner = None, ""
@@ -235,16 +245,25 @@ def beat(mode: str) -> None:
 def loop(mode: str, stop: threading.Event | None = None, tick: float = 20.0) -> None:
     stop = stop or threading.Event()
     log.info("AI CEO worker %s started (%s)", WORKER_ID, mode)
+    db_down = False
     while not stop.is_set():
         try:
             beat(mode)
+            if db_down:
+                log.warning("AI CEO worker: the database is reachable again; resuming jobs")
+                db_down = False
             for name in due_jobs():
                 if stop.is_set():
                     break
                 run_job(name)
                 beat(mode)
-        except Exception:  # noqa: BLE001 - e.g. database briefly unavailable; try again next tick
-            log.exception("CEO worker tick failed")
+        except Exception as e:  # noqa: BLE001 - never let the worker thread die; try again next tick
+            if is_connection_error(e):
+                if not db_down:  # one line per outage, not a traceback every tick
+                    log.warning("AI CEO worker: database unreachable, waiting (%s)", str(e).splitlines()[0][:200])
+                db_down = True
+            else:
+                log.exception("CEO worker tick failed")
         stop.wait(tick)
 
 

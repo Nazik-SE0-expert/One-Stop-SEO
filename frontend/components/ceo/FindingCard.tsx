@@ -35,6 +35,9 @@ function Evidence({ ev }: { ev: Record<string, unknown> }) {
 }
 
 /** One finding with its evidence, recommendation and the owner's controls. The controls only change CEO records. */
+const EVENT: Record<string, string> = { found: "found", resolved: "resolved (re-checked: gone)", reopened: "re-opened (seen again)",
+  escalated: "raised the priority", status: "changed status", decision: "decision", note: "note" };
+
 export function FindingCard({ f, onChange, defaultOpen = false }: { f: Finding; onChange?: (f: Finding) => void; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   const [busy, setBusy] = useState(false);
@@ -87,6 +90,16 @@ export function FindingCard({ f, onChange, defaultOpen = false }: { f: Finding; 
                   {s.published && <span className="text-slate-500"> · {day(s.published)}</span>}</li>))}</ul>) : null}</Row>
           </dl>
           <Evidence ev={f.evidence} />
+          {f.history?.length > 0 && (
+            <details className="rounded-lg border border-slate-200 p-3 text-xs">
+              <summary className="cursor-pointer font-semibold text-slate-700">History ({f.history.length})</summary>
+              <ol className="mt-2 space-y-1">{[...f.history].reverse().map((h, i) => (
+                <li key={i} className="flex flex-wrap gap-x-2 text-slate-600">
+                  <time dateTime={h.at} className="whitespace-nowrap text-slate-500">{new Date(h.at).toLocaleString()}</time>
+                  <span className={`font-medium ${h.by === "owner" ? "text-violet-700" : "text-slate-800"}`}>{h.by === "owner" ? "You" : "CEO"}: {EVENT[h.event] ?? h.event}</span>
+                  {h.note && <span className="[overflow-wrap:anywhere]">— {h.note}</span>}
+                </li>))}</ol>
+            </details>)}
           <div className="rounded-lg bg-slate-50 p-3">
             <p className="text-xs text-slate-600">Your decision is recorded here only. The CEO never makes the change: you decide and implement it.</p>
             <div className="mt-2 flex flex-wrap gap-2">

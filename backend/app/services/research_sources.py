@@ -503,15 +503,23 @@ DDG_REGION = {"united states": "us-en", "usa": "us-en", "united kingdom": "uk-en
               "saudi arabia": "xa-en", "germany": "de-de", "france": "fr-fr"}
 
 
+RESEARCH_UA = "OneStopSEO-Research/1.0 (+research reader; respects robots.txt)"
+
+
 def free_serp(query: str, country: str, exclude_domain: str = "", limit: int = 10) -> dict:
     """Top results from DuckDuckGo's HTML endpoint (free, no key). Not Google: labelled as DuckDuckGo results."""
     try:
+        # Honest identification (never a browser disguise). html.duckduckgo.com/robots.txt allows all paths.
         r = httpx.post("https://html.duckduckgo.com/html/", data={"q": query, "kl": DDG_REGION.get(country.strip().lower(), "wt-wt")},
-                       headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OneStopSEO research"},
-                       timeout=20, follow_redirects=True)
+                       headers={"User-Agent": RESEARCH_UA}, timeout=20, follow_redirects=True)
         r.raise_for_status()
     except httpx.HTTPError as e:
         return record("free_serp", "DuckDuckGo", model="html.duckduckgo.com", status="error", error=str(e))
+    if r.status_code == 202 or "anomaly-modal" in r.text or "challenge-form" in r.text:
+        # DuckDuckGo asks automated readers to pass a bot check. The tool does not get around such checks.
+        return record("free_serp", "DuckDuckGo", model="html.duckduckgo.com", status="unavailable",
+                      error="DuckDuckGo showed a bot check to this automated reader, so no free results this time.",
+                      note="Set SERPER_API_KEY in backend/.env (free: 2,500 searches) for search results.")
     out, seen = [], set()
     for href, title in re.findall(r'<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', r.text):
         url = _html.unescape(href)

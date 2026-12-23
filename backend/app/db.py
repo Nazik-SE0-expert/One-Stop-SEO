@@ -2,6 +2,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from .config import settings
+from .dberrors import is_connection_error  # noqa: F401 - re-exported for the app
 
 IS_SQLITE = settings.database_url.startswith("sqlite")
 # timeout: wait up to 30 s for another writer instead of failing with "database is locked" (several audits and
@@ -24,6 +25,45 @@ SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False
 
 class Base(DeclarativeBase):
     pass
+
+
+def describe_database() -> str:
+    """Where the app's database is, without the password (for messages and logs)."""
+    from sqlalchemy.engine import make_url
+    u = make_url(settings.database_url)
+    return "SQLite file " + str(u.database) if IS_SQLITE else f"PostgreSQL at {u.host}:{u.port or 5432}/{u.database}"
+
+
+def wait_for_database(eng=None, seconds: float | None = None, log=None) -> None:
+    """Block until the database answers, up to `seconds` (DB_STARTUP_WAIT_SECONDS). PostgreSQL may still be
+    starting or recovering after an unclean shutdown. Raises a clear RuntimeError instead of a raw traceback."""
+    import logging
+    import os
+    import time as _t
+    from sqlalchemy import text
+    eng = eng or engine
+    log = log or logging.getLogger("onestopseo.db")
+    seconds = float(os.environ.get("DB_STARTUP_WAIT_SECONDS", "90")) if seconds is None else seconds
+    deadline, last, said = _t.monotonic() + seconds, None, False
+    while True:
+        try:
+            with eng.connect() as c:
+                c.execute(text("SELECT 1"))
+            if said:
+                log.warning("Database is reachable again: %s", describe_database())
+            return
+        except Exception as e:  # noqa: BLE001
+            if not is_connection_error(e):
+                raise
+            last = e
+            if not said:
+                log.warning("Waiting for the database (%s) - it may still be starting or recovering ...", describe_database())
+                said = True
+        if _t.monotonic() >= deadline:
+            raise RuntimeError(
+                f"The database is not reachable: {describe_database()}. Start PostgreSQL (start.ps1 does this, or "
+                f"deploy/windows/start-postgres.ps1) and start the backend again. Last error: {last}") from last
+        _t.sleep(2)
 
 
 def get_db():

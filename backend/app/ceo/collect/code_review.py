@@ -9,7 +9,8 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
-from ..findings import New, record
+from ..findings import New, find, fingerprint, record, resolve_key
+from ..models import Finding
 
 ROOT = Path(__file__).resolve().parents[4]  # repository root
 SCAN = [("backend/app", (".py",)), ("frontend/components", (".tsx", ".ts")), ("frontend/app", (".tsx", ".ts")),
@@ -98,10 +99,18 @@ def collect(db: Session) -> dict:
     n = 0
     for rule in RULES:
         found = hits.get(rule["code"])
+        key = f"code|{rule['code']}"
+        # earlier versions put the match count in the key (a new finding whenever it changed): adopt that finding
+        legacy = db.query(Finding).filter(Finding.category == "product", Finding.module == rule["module"],
+                                          Finding.title == rule["title"]).order_by(Finding.id.desc()).first()
+        if legacy and legacy.fingerprint != fingerprint(f"product|{key}") and not find(db, "product", key):
+            legacy.fingerprint = fingerprint(f"product|{key}")
+            db.flush()
         if not found:
+            resolve_key(db, "product", key, "the code review no longer finds this pattern in the source code.")
             continue
         _, is_new = record(db, New(
-            key=f"code|{rule['code']}|{len(found)}", category="product", module=rule["module"], title=rule["title"],
+            key=key, category="product", module=rule["module"], title=rule["title"],
             finding=f"{len(found)} place(s) in the source code, e.g. {found[0]['file']}:{found[0]['line']}.",
             evidence={"matches": found[:25]}, problem=rule["problem"], recommendation=rule["recommendation"],
             guidance="Open each file and line listed in the evidence; some matches can be legitimate (comments, tests "

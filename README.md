@@ -64,7 +64,8 @@ compiled Cython modules. Installing SQLAlchemy with `DISABLE_SQLALCHEMY_CEXT=1` 
 3. Copy the existing data (stop the backend first; the SQLite file is left unchanged as the backup):
    `.venv\Scripts\python scripts\sqlite_to_postgres.py sqlite:///./onestopseo.db postgresql+pg8000://onestop:PASSWORD@localhost:5432/onestopseo`
 4. Set `DATABASE_URL=postgresql+pg8000://onestop:PASSWORD@localhost:5432/onestopseo` in `backend/.env`.
-   `start.ps1` starts PostgreSQL before the backend. The test suite can run on PostgreSQL too:
+   `start.ps1` starts PostgreSQL before the backend and waits until it is ready. To start PostgreSQL automatically when
+   you sign in to Windows (no administrator rights needed), run `deploy\windows\install-autostart.ps1` once. The test suite can run on PostgreSQL too:
    `$env:TEST_DATABASE_URL="postgresql+pg8000://...:5432/onestopseo_test"` (that database is emptied first).
 
 The driver is `pg8000` (pure Python), because application control on this PC blocks compiled database drivers.

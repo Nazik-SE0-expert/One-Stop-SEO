@@ -64,6 +64,8 @@ class Finding(CeoBase):
     decision: Mapped[str] = mapped_column(String(12), default="")
     decision_note: Mapped[str] = mapped_column(Text, default="")
     decided_at: Mapped[datetime | None] = mapped_column(UTC(), nullable=True)
+    # what happened to it, oldest first: [{"at", "by": "ceo"|"owner", "event", "note"}] (decision_note is the owner's)
+    history: Mapped[list] = mapped_column(JSON, default=list)
     occurrences: Mapped[int] = mapped_column(Integer, default=1)
     first_seen: Mapped[datetime] = mapped_column(UTC(), default=now, index=True)
     last_seen: Mapped[datetime] = mapped_column(UTC(), default=now)

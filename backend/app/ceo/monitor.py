@@ -11,8 +11,8 @@ from .checks import audit as audit_check
 from .checks import content as content_check
 from .checks import failures
 from .checks import keyword as keyword_check
-from .findings import New, record, resolve
-from .models import Evaluation, now
+from .findings import CLOSED, New, record, resolve, resolve_key
+from .models import Evaluation, Finding, now
 
 SEVERITY_PRIORITY = {"high": "P1", "medium": "P2", "low": "P3"}
 
@@ -140,6 +140,9 @@ def _evaluate_batch(db: Session, runs: list[dict], last: int, stats: Counter) ->
     return last
 
 
+RECENT = 5  # this many clean latest runs = a recurring problem has stopped
+
+
 def aggregate_issues(db: Session, days: int = 14, min_runs: int = 2) -> int:
     """Problems that repeat across runs become one recommendation each (single runs are not enough evidence)."""
     since = now() - timedelta(days=days)
@@ -147,14 +150,31 @@ def aggregate_issues(db: Session, days: int = 14, min_runs: int = 2) -> int:
     totals = Counter()
     evs_all = db.query(Evaluation).filter(Evaluation.kind.in_(["keyword", "content"]),
                                           (Evaluation.run_at >= since) | (Evaluation.run_at.is_(None) & (Evaluation.created_at >= since)))
+    ordered: dict[str, list[Evaluation]] = defaultdict(list)
     for e in sorted(evs_all, key=lambda e: (e.run_at or e.created_at, e.id)):
         totals[e.kind] += 1
+        ordered[e.kind].append(e)
         for i in e.issues or []:
             by_code[(e.kind, i["code"])].append(e)
     made = 0
+    # Problems that stopped: the latest RECENT runs no longer have it (e.g. the module was fixed) -> resolved,
+    # with the run ids as evidence. If a later run shows it again, record() re-opens the same finding.
+    for kind in ("keyword", "content"):
+        recent = ordered[kind][-RECENT:]
+        for code in ADVICE:
+            evs = by_code.get((kind, code), [])
+            if any(code in {i["code"] for i in (e.issues or [])} for e in recent):
+                continue
+            if evs and len(recent) < RECENT:
+                continue  # too few newer runs to say it is gone
+            note = (f"the latest {len(recent)} {kind} runs (ids {', '.join(str(e.task_id) for e in recent)}) no longer have "
+                    "this problem." if evs else f"no {kind} run in the last {days} days has this problem.")
+            resolve_key(db, "content" if kind == "content" else "keyword", f"recurring|{kind}|{code}", note)
     for (kind, code), evs in by_code.items():
         if len(evs) < min_runs or code not in ADVICE:
             continue
+        if not any(code in {i["code"] for i in (e.issues or [])} for e in ordered[kind][-RECENT:]):
+            continue  # stopped (resolved above)
         module, rec, guidance, verify = ADVICE[code]
         sample = evs[-1]
         issue = next(i for i in sample.issues if i["code"] == code)
@@ -232,9 +252,28 @@ def analyse_failures(db: Session, days: int = 14) -> int:
         groups[(platform.module_of(r["task_type"]), cls)].append({"id": r["id"], "error": errs[0][:240],
                                                                    "at": r["created_at"].isoformat() if r["created_at"] else None})
     made = 0
-    all_runs = Counter(platform.module_of(r["task_type"]) for r in platform.runs_since(days))
+    window = platform.runs_since(days)
+    all_runs = Counter(platform.module_of(r["task_type"]) for r in window)
+    ok_times: dict[str, list[datetime]] = defaultdict(list)
+    for r in window:
+        if r["status"] in ("completed", "awaiting_approval") and r["created_at"]:
+            ok_times[platform.module_of(r["task_type"])].append(_utc(r["created_at"]))
+    # failure kinds that stopped: none left in the window, or 3+ successful runs of the module since the last one
+    for f in db.query(Finding).filter(Finding.category.in_(["bug", "api", "product"]), Finding.status.notin_(CLOSED)):
+        cls = (f.evidence or {}).get("class") if isinstance(f.evidence, dict) else None
+        if cls and (f.module, cls) not in groups:
+            resolve_key(db, f.category, f"failures|{f.module}|{cls}",
+                        f"no {f.module} run failed this way in the last {days} days.")
     for (module, cls), items in groups.items():
         bug, advice = failures.info(cls)
+        last_fail = max((_utc(datetime.fromisoformat(i["at"])) for i in items if i["at"]), default=None)
+        since_ok = [t for t in ok_times[module] if last_fail and t > last_fail]
+        if len(since_ok) >= 3:
+            cat = "bug" if bug else "api" if cls in ("upstream_unavailable", "missing_credentials", "ai_provider") else "product"
+            resolve_key(db, cat, f"failures|{module}|{cls}",
+                        f"{len(since_ok)} {module} runs succeeded since the last failure of this kind "
+                        f"({last_fail:%Y-%m-%d %H:%M} UTC).")
+            continue
         rate = round(len(items) * 100 / max(1, all_runs[module]))
         pri = "P1" if bug and len(items) >= 2 else "P2" if len(items) >= 2 or bug else "P3"
         _, is_new = record(db, New(

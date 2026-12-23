@@ -122,13 +122,18 @@ def patch_finding(fid: int, body: FindingPatch, _: User = Depends(ceo_user), db:
     f = db.get(Finding, fid)
     if not f:
         raise HTTPException(404, "Finding not found")
-    if body.status is not None:
+    if body.status is not None and body.status != f.status:
+        F.log(f, "owner", "status", f"{f.status} -> {body.status}")
         f.status = body.status
-    if body.decision is not None:
+    if body.decision is not None and body.decision != f.decision:
+        F.log(f, "owner", "decision", f"{body.decision or 'decision cleared'}"
+                                      + (f" (was {f.decision})" if f.decision else ""))
         f.decision, f.decided_at = body.decision, now() if body.decision else None
         if body.decision and f.status == "new":
+            F.log(f, "owner", "status", "new -> reviewed (a decision was made)")
             f.status = "reviewed"
-    if body.decision_note is not None:
+    if body.decision_note is not None and body.decision_note != f.decision_note:
+        F.log(f, "owner", "note", body.decision_note[:300])
         f.decision_note = body.decision_note
     db.commit()
     return F.as_dict(f)

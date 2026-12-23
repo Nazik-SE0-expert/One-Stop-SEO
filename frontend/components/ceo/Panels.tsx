@@ -17,8 +17,14 @@ export function useLoad<T>(path: string | null) {
   return { data, err, load, setData };
 }
 
-export function Loading() {
-  return <div className="space-y-3"><div className="skeleton h-24" /><div className="skeleton h-24" /></div>;
+/** Skeleton while loading; once a request has failed, the real error and a Retry button instead. */
+export function Loading({ err, retry }: { err?: string; retry?: () => unknown }) {
+  if (err) return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">Could not load: {err}</span>
+      {retry && <button onClick={() => retry()} className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-800 hover:bg-red-100">Retry</button>}
+    </div>);
+  return <div className="space-y-3" aria-busy="true"><div className="skeleton h-24" /><div className="skeleton h-24" /></div>;
 }
 
 export function Note({ children }: { children: React.ReactNode }) {
@@ -52,13 +58,13 @@ export function OverviewPanel({ o, onOpen }: { o: Overview; onOpen: (tab: string
         <section>
           <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold text-slate-900">Live alerts</h2>
             <button onClick={() => onOpen("alerts")} className="text-sm font-medium text-violet-700 hover:underline">All alerts →</button></div>
-          {!alerts.data ? <Loading /> : alerts.data.items.length ? <div className="space-y-2">{alerts.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => alerts.load()} />)}</div>
+          {!alerts.data ? <Loading err={alerts.err} retry={alerts.load} /> : alerts.data.items.length ? <div className="space-y-2">{alerts.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => alerts.load()} />)}</div>
             : <Note>No open critical or high alerts.</Note>}
         </section>
         <section>
           <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold text-slate-900">Improvements to consider (P2)</h2>
             <button onClick={() => onOpen("recommendations")} className="text-sm font-medium text-violet-700 hover:underline">All →</button></div>
-          {!recs.data ? <Loading /> : recs.data.items.length ? <div className="space-y-2">{recs.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => recs.load()} />)}</div>
+          {!recs.data ? <Loading err={recs.err} retry={recs.load} /> : recs.data.items.length ? <div className="space-y-2">{recs.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => recs.load()} />)}</div>
             : <Note>No recommendations waiting for a decision.</Note>}
         </section>
       </div>
@@ -110,7 +116,7 @@ export function FindingsPanel({ view, intro }: { view: "alerts" | "updates" | "r
           <option value="rejected">Rejected</option><option value="">Any decision</option></select>}
       </div>
       {err && <Note>Could not load: {err}</Note>}
-      {!data ? <Loading /> : data.items.length === 0 ? <Note>Nothing here yet. The CEO adds findings as its jobs run.</Note> : (
+      {!data ? (err ? null : <Loading />) : data.items.length === 0 ? <Note>Nothing here yet. The CEO adds findings as its jobs run.</Note> : (
         <>
           <div className="space-y-2">{data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => load()} />)}</div>
           <div className="flex items-center justify-between text-sm text-slate-600">
@@ -155,7 +161,7 @@ export function HealthPanel() {
       </section>
       <section>
         <h2 className="mb-2 font-semibold text-slate-900">Latest keyword research checks</h2>
-        {!ev.data ? <Loading /> : <EvalList items={ev.data} />}
+        {!ev.data ? <Loading err={ev.err} retry={ev.load} /> : <EvalList items={ev.data} />}
       </section>
       <section>
         <h2 className="mb-2 font-semibold text-slate-900">Recent failures and data-source problems</h2>
@@ -198,10 +204,10 @@ export function ContentPanel() {
         unsupported claims, placeholders, on-page basics and trust signals. No word-count target and no AI-detector score.
         The CEO only reports; it never edits or publishes an article.</p>
       <section><h2 className="mb-2 font-semibold text-slate-900">Warnings</h2>
-        {!warn.data ? <Loading /> : warn.data.items.length ? <div className="space-y-2">{warn.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => warn.load()} />)}</div>
+        {!warn.data ? <Loading err={warn.err} retry={warn.load} /> : warn.data.items.length ? <div className="space-y-2">{warn.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => warn.load()} />)}</div>
           : <Note>No content warnings.</Note>}</section>
       <section><h2 className="mb-2 font-semibold text-slate-900">Articles checked</h2>
-        {!ev.data ? <Loading /> : <EvalList items={ev.data} />}</section>
+        {!ev.data ? <Loading err={ev.err} retry={ev.load} /> : <EvalList items={ev.data} />}</section>
     </div>
   );
 }

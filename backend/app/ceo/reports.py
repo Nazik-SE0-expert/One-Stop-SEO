@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from .findings import PRIORITY_RANK
+from .findings import CLOSED, PRIORITY_RANK
 from .models import Evaluation, Finding, Job, JobRun, Report, SourceItem, now
 
 SECTIONS = [
@@ -23,7 +23,7 @@ SECTIONS = [
 
 def _f(f: Finding) -> dict:
     return {"id": f.id, "priority": f.priority, "title": f.title, "recommendation": f.recommendation,
-            "confidence": f.confidence, "basis": f.basis, "category": f.category, "module": f.module}
+            "confidence": f.confidence, "basis": f.basis, "category": f.category, "module": f.module, "status": f.status}
 
 
 def build(db: Session, kind: str = "daily", end: datetime | None = None) -> Report:
@@ -47,9 +47,15 @@ def build(db: Session, kind: str = "daily", end: datetime | None = None) -> Repo
         sections.append(sec)
     s = {x["heading"]: x for x in sections}
 
-    p01 = [f for f in found if f.priority in ("P0", "P1")]
-    summary = [f"{len(found)} new findings ({len(p01)} critical or high), {len(sources)} research items read, "
+    open_found = [f for f in found if f.status not in CLOSED]  # resolved / dismissed ones need no action
+    p01 = [f for f in open_found if f.priority in ("P0", "P1")]
+    lo, hi = start.isoformat(), end.isoformat()
+    resolved = [f for f in db.query(Finding).filter(Finding.status == "resolved")
+                if any(h.get("event") == "resolved" and lo <= h.get("at", "") < hi for h in (f.history or []))]
+    summary = [f"{len(found)} new findings ({len(p01)} critical or high still open), {len(sources)} research items read, "
                f"{len(evals)} platform runs checked, {len(runs)} CEO jobs run ({len(jobs_failed)} failed)."]
+    if resolved:
+        summary.append(f"{len(resolved)} findings were resolved: a re-check showed the problem gone.")
     if kind != "daily":
         summary.append(f"Previous {kind[:-2] if kind != 'daily' else 'day'}: {len(prev)} findings "
                        f"({'+' if len(found) >= len(prev) else ''}{len(found) - len(prev)}).")
@@ -70,7 +76,7 @@ def build(db: Session, kind: str = "daily", end: datetime | None = None) -> Repo
         prev_scores = {k: round(sum(e.score or 0 for e in prev_ev if e.kind == k) / pv[k]) for k in pv}
         if prev_scores:
             s["Product health"]["text"] += ". Before: " + ", ".join(f"{k} {v}/100" for k, v in prev_scores.items())
-    s["Priority actions"]["items"] = [_f(f) for f in found if f.priority in ("P0", "P1", "P2")][:7]
+    s["Priority actions"]["items"] = [_f(f) for f in open_found if f.priority in ("P0", "P1", "P2")][:7]
     s["Priority actions"]["text"] = "" if s["Priority actions"]["items"] else "No action needed from this period."
     s["Research sources"]["items"] = [{"title": x.title, "url": x.url, "source": x.source, "official": x.official,
                                        "published": x.published_at.isoformat() if x.published_at else None}
@@ -96,8 +102,9 @@ def build(db: Session, kind: str = "daily", end: datetime | None = None) -> Repo
                 md.append(f"- {it['title']} — {it['source']}{' (official)' if it['official'] else ''} "
                           f"{(it['published'] or '')[:10]} {it['url']}")
             else:
-                md.append(f"- **[{it['priority']}] {it['title']}** — {it['recommendation'][:220]} "
-                          f"(confidence {it['confidence']}%, {it['basis']})")
+                md.append(f"- **[{it['priority']}] {it['title']}**"
+                          + (f" _({it['status']})_" if it.get("status") in CLOSED else "")
+                          + f" — {it['recommendation'][:220]} (confidence {it['confidence']}%, {it['basis']})")
         md.append("")
     rep = Report(kind=kind, period_start=start, period_end=end, title=title, sections=sections, markdown="\n".join(md))
     db.add(rep)

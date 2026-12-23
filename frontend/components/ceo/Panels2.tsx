@@ -47,13 +47,13 @@ export function CompetitorsPanel() {
         {msg && <p className="mt-2 text-sm text-slate-600">{msg}</p>}
       </section>
       {err && <Note>Could not load: {err}</Note>}
-      {!data ? <Loading /> : data.length === 0 ? <Note>No competitors yet. Competitors saved in your projects are added automatically.</Note> : (
+      {!data ? (err ? null : <Loading />) : data.length === 0 ? <Note>No competitors yet. Competitors saved in your projects are added automatically.</Note> : (
         <div className="grid gap-3 md:grid-cols-2">{data.filter((c) => c.enabled).map((c) => (
           <article key={c.id} className="rounded-xl border border-slate-200 bg-white p-4">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0"><h3 className="truncate font-semibold text-slate-900">{c.domain}</h3>
                 <p className="text-xs text-slate-500">{c.tier} · {c.source === "platform" ? "from a project" : "added here"}{c.our_domain && ` · vs ${c.our_domain}`}</p></div>
-              <button onClick={async () => { await api.del(`/api/ceo/competitors/${c.id}`); load(); }} className="text-xs text-slate-500 hover:text-red-700">Stop watching</button>
+              <button onClick={async () => { try { await api.del(`/api/ceo/competitors/${c.id}`); setMsg(`Stopped watching ${c.domain}.`); load(); } catch (e) { setMsg((e as Error).message); } }} className="text-xs text-slate-500 hover:text-red-700">Stop watching</button>
             </div>
             <dl className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
               <div className="rounded bg-slate-50 p-2"><dt className="text-slate-500">Sitemap URLs</dt><dd className="text-base font-semibold">{c.urls ?? "—"}</dd></div>
@@ -65,7 +65,7 @@ export function CompetitorsPanel() {
             <p className="mt-1 text-xs text-slate-500">Last check {ago(c.last_checked)}{c.last_status && ` · ${c.last_status}`}</p>
           </article>))}</div>)}
       <section><h2 className="mb-2 font-semibold text-slate-900">Detected changes</h2>
-        {!changes.data ? <Loading /> : changes.data.items.length ? <div className="space-y-2">{changes.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => changes.load()} />)}</div>
+        {!changes.data ? <Loading err={changes.err} retry={changes.load} /> : changes.data.items.length ? <div className="space-y-2">{changes.data.items.map((f) => <FindingCard key={f.id} f={f} onChange={() => changes.load()} />)}</div>
           : <Note>No changes yet. The first check of each site is the baseline; changes appear from the second check.</Note>}</section>
     </div>
   );
@@ -84,7 +84,7 @@ export function ResearchPanel() {
         <button key={k} role="tab" aria-selected={kind === k} onClick={() => setKind(k)}
           className={`rounded-full px-3 py-1 text-sm ${kind === k ? "bg-slate-900 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200"}`}>{l}</button>))}</div>
       {err && <Note>Could not load: {err}</Note>}
-      {!data ? <Loading /> : data.length === 0 ? <Note>Nothing read yet.</Note> : (
+      {!data ? (err ? null : <Loading />) : data.length === 0 ? <Note>Nothing read yet.</Note> : (
         <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">{data.map((s) => (
           <li key={s.id} className="p-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -118,10 +118,11 @@ export function ReportsPanel() {
   }
   function download() {
     if (!rep.data) return;
-    const url = URL.createObjectURL(new Blob([rep.data.markdown], { type: "text/markdown" }));
+    const url = URL.createObjectURL(new Blob([rep.data.markdown], { type: "text/markdown;charset=utf-8" }));
     const a = document.createElement("a");
-    a.href = url; a.download = `${rep.data.title.replace(/[^\w-]+/g, "-")}.md`; a.click();
-    URL.revokeObjectURL(url);
+    a.href = url; a.download = `${rep.data.title.replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "")}.md`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);  // revoking at once can cancel the download in some browsers
   }
   return (
     <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
@@ -130,14 +131,14 @@ export function ReportsPanel() {
           <button disabled={busy} onClick={() => make("daily")} className={btn2}>New daily</button>
           <button disabled={busy} onClick={() => make("weekly")} className={btn2}>New weekly</button>
         </div>
-        {!list.data ? <Loading /> : list.data.length === 0 ? <Note>No reports yet. The daily report is written once a day.</Note> : (
+        {!list.data ? <Loading err={list.err} retry={list.load} /> : list.data.length === 0 ? <Note>No reports yet. The daily report is written once a day.</Note> : (
           <ul className="max-h-[60vh] space-y-1 overflow-y-auto">{list.data.map((r) => (
             <li key={r.id}><button onClick={() => setOpenId(r.id)}
               className={`w-full rounded-lg px-3 py-2 text-left text-sm ${shown === r.id ? "bg-slate-900 text-white" : "bg-white text-slate-700 ring-1 ring-slate-200 hover:bg-slate-50"}`}>
               <span className="block font-medium">{REPORT_KIND[r.kind] ?? r.kind}</span><span className="text-xs opacity-80">{day(r.period_end)}</span></button></li>))}</ul>)}
       </aside>
       <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
-        {!rep.data ? (shown ? <Loading /> : <Note>Pick a report.</Note>) : (
+        {!rep.data ? (shown ? <Loading err={rep.err} retry={rep.load} /> : <Note>Pick a report.</Note>) : (
           <>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div><h2 className="text-lg font-bold text-slate-900">{rep.data.title}</h2>
@@ -152,7 +153,7 @@ export function ReportsPanel() {
                   <li key={n} className="[overflow-wrap:anywhere]">{it.text ? it.text : it.url ? (
                     <><a href={it.url} target="_blank" rel="noreferrer noopener" className="text-violet-700 hover:underline">{it.title}</a>
                       <span className="text-slate-500"> — {it.source}{it.official ? " (official)" : ""} {day(it.published)}</span></>)
-                    : <><b>[{it.priority}] {it.title}</b> — {it.recommendation} <span className="text-slate-500">({it.confidence}%, {it.basis})</span></>}</li>))}</ul>}
+                    : <><b>[{it.priority}] {it.title}</b>{(it.status === "resolved" || it.status === "dismissed") && <span className="ml-1 rounded-full bg-emerald-50 px-1.5 text-xs font-medium text-emerald-700">{it.status}</span>} — {it.recommendation} <span className="text-slate-500">({it.confidence}%, {it.basis})</span></>}</li>))}</ul>}
                 {s.table && s.table.length > 1 && (
                   <div className="mt-2 overflow-x-auto">
                     <table className="min-w-full text-left text-sm">
@@ -210,7 +211,8 @@ export function ChatPanel() {
       <p className="text-sm text-slate-600">Answers come only from the CEO&apos;s stored research and monitoring records, with references like [F12] (finding) or
         [S3] (source). If nothing on record answers it, it says so.</p>
       <div className="max-h-[60vh] min-h-[240px] space-y-3 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4">
-        {all.length === 0 && <p className="text-sm text-slate-500">Ask a question, or pick one below.</p>}
+        {hist.err && <Loading err={`earlier conversation — ${hist.err}`} retry={hist.load} />}
+        {all.length === 0 && !hist.err && <p className="text-sm text-slate-500">Ask a question, or pick one below.</p>}
         {all.map((t, i) => (
           <div key={i} className="space-y-2">
             <p className="ml-auto max-w-[85%] rounded-2xl rounded-br-sm bg-slate-900 px-3 py-2 text-sm text-white">{t.question}</p>
@@ -248,9 +250,11 @@ export function SettingsPanel() {
     catch (e) { setMsg((e as Error).message); }
   }
   async function run(name: string) {
-    await api.post(`/api/ceo/jobs/${name}/run`);
-    setMsg(`Started “${name}”. Results appear in a moment.`);
-    setTimeout(() => jobs.load(), 4000);
+    try {
+      await api.post(`/api/ceo/jobs/${name}/run`);
+      setMsg(`Started “${name}”. Results appear in a moment.`);
+      setTimeout(() => jobs.load(), 4000);
+    } catch (e) { setMsg(`Could not start “${name}”: ${(e as Error).message}`); }
   }
   const pri = (k: keyof NotifySettings, label: string, enabled = true) => (
     <label className="flex items-center justify-between gap-2 text-sm">
@@ -260,12 +264,12 @@ export function SettingsPanel() {
         <option value="P3">Everything</option>{k !== "in_app_min_priority" && <option value="off">Off</option>}</select>
     </label>);
   const stateCls = (s: string) => s === "ok" ? "text-emerald-700" : s === "failing" || s === "error" || s === "dead" || s === "failed" ? "text-red-700"
-    : s === "unavailable" || s === "not configured" ? "text-amber-700" : "text-slate-500";
+    : s === "unavailable" || s === "not configured" || s === "waiting" ? "text-amber-700" : "text-slate-500";
   return (
     <div className="space-y-5">
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-semibold text-slate-900">Alerts</h2>
-        {!ns.data ? <Loading /> : (
+        {!ns.data ? <Loading err={ns.err} retry={ns.load} /> : (
           <div className="mt-2 grid gap-3 md:grid-cols-2">
             {pri("in_app_min_priority", "Sidebar badge counts")}
             {pri("email_min_priority", "Email", ns.data.channels.email)}
@@ -281,7 +285,7 @@ export function SettingsPanel() {
       </section>
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-semibold text-slate-900">Research jobs</h2>
-        {!jobs.data ? <Loading /> : (
+        {!jobs.data ? <Loading err={jobs.err} retry={jobs.load} /> : (
           <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
             <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-500"><th className="py-2">Job</th><th>Every</th><th>Status</th><th>Last run</th><th>Next</th><th>Result</th><th /></tr></thead>
             <tbody className="divide-y divide-slate-100">{jobs.data.jobs.map((j) => (
@@ -291,13 +295,13 @@ export function SettingsPanel() {
                 <td className={stateCls(j.status)}>{j.status}{j.failures ? ` (${j.failures})` : ""}</td>
                 <td className="whitespace-nowrap text-slate-600">{ago(j.last_run_at)}</td>
                 <td className="whitespace-nowrap text-slate-600">{j.enabled ? ago(j.next_run_at) : "stopped"}</td>
-                <td className="max-w-[320px] text-xs text-slate-600 [overflow-wrap:anywhere]">{j.error ? <span className="text-red-700">{j.error.split("\n")[0]}</span> : j.summary}</td>
+                <td className="max-w-[320px] text-xs text-slate-600 [overflow-wrap:anywhere]">{j.error ? <span className={j.status === "waiting" ? "text-amber-800" : "text-red-700"}>{j.error.split("\n")[0]}</span> : j.summary}</td>
                 <td><button onClick={() => run(j.name)} className="text-xs font-medium text-violet-700 hover:underline">{j.enabled ? "Run now" : "Retry"}</button></td>
               </tr>))}</tbody></table></div>)}
       </section>
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-semibold text-slate-900">Data sources and APIs</h2>
-        {!apis.data ? <Loading /> : (
+        {!apis.data ? <Loading err={apis.err} retry={apis.load} /> : (
           <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[720px] text-sm">
             <thead><tr className="text-left text-xs uppercase tracking-wide text-slate-500"><th className="py-2">Source</th><th>Purpose</th><th>Cost</th><th>Limits / credentials</th><th>State</th><th>Last OK</th></tr></thead>
             <tbody className="divide-y divide-slate-100">{apis.data.map((a) => (

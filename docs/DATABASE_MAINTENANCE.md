@@ -49,5 +49,17 @@ The full list of changes (table, primary key, column, old and new value) is in
 ### Repeating the check or the fix
 
 [`backend/scripts/fix_migrated_timestamps.py`](../backend/scripts/fix_migrated_timestamps.py) has four commands: `plan`, `apply` (a dry run unless
-`--apply`), `verify` (cell diff against a restored backup) and `record` (re-runs the checks and saves the report to
+`--apply`; with `--apply` it refuses to run without `--backup FILE`, a pg_dump archive that `pg_restore --list` can
+read; an empty plan exits without touching the database), `verify` (cell diff against a restored backup) and `record` (re-runs the checks and saves the report to
 the Command Center). Run `plan` at any time. On this database it now reports `shifted values: 0`.
+
+### Independent re-check (2026-12-23, later the same day)
+
+| Check | Result |
+|---|---|
+| Live database vs SQLite original | 0 values still shifted |
+| Backup file SHA-256 | equals the report's value (`04b14c5c…86d3`): unchanged since its restore test |
+| Change log vs report | 4,971 values, 3,437 rows, 16 tables in both |
+| CEO copies of run times | all 127 equal the platform's |
+| Foreign keys / orphan rows | 45 checked, 0 orphans |
+| Values dated in the future | only 2 cache expiry times (meant to be in the future) |

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { Shell } from "@/components/ui";
 import { ContentPanel, FindingsPanel, HealthPanel, Loading, Note, OverviewPanel } from "./Panels";
@@ -19,16 +19,21 @@ export default function CeoCenter() {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState("overview");
 
-  useEffect(() => {
+  const [liveErr, setLiveErr] = useState("");  // a failed refresh while data is already shown
+  const checkAccess = useCallback(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
-    api.get<{ allowed: boolean }>("/api/ceo/access").then((a) => {
+    return api.get<{ allowed: boolean }>("/api/ceo/access").then((a) => {
+      setErr("");
       setAllowed(a.allowed);
       if (t && TABS.some(([k]) => k === t)) setTab(t);
     }).catch((e) => setErr((e as Error).message));
   }, []);
+  useEffect(() => { checkAccess(); }, [checkAccess]);
   useEffect(() => {
     if (!allowed) return;
-    const load = () => api.get<Overview>("/api/ceo/overview").then(setO).catch((e) => setErr((e as Error).message));
+    const load = () => api.get<Overview>("/api/ceo/overview")
+      .then((d) => { setO(d); setLiveErr(""); })
+      .catch((e) => setLiveErr((e as Error).message));
     load();
     const id = setInterval(load, 60000);  // live status and alert counts
     return () => clearInterval(id);
@@ -51,7 +56,8 @@ export default function CeoCenter() {
           <p className="text-sm text-slate-600">Research, monitoring and advice. It never changes your SEO tool, website or content: you decide and implement.</p>
         </div>
       </header>
-      {err ? <Note>Could not load: {err}</Note>
+      {liveErr && o && <p role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Live update failed ({liveErr}). Showing the last data; retrying every minute.</p>}
+      {err ? <Loading err={err} retry={checkAccess} />
         : allowed === null ? <Loading />
           : !allowed ? <Note>The Command Center is for the platform owner. Add your account&apos;s email to <code>CEO_ADMIN_EMAILS</code> in backend/.env and restart the backend.</Note>
             : (
@@ -64,7 +70,7 @@ export default function CeoCenter() {
                     </button>))}</div>
                 </nav>
                 <div key={tab} className="anim-page">
-                  {tab === "overview" && (o ? <OverviewPanel o={o} onOpen={open} /> : <Loading />)}
+                  {tab === "overview" && (o ? <OverviewPanel o={o} onOpen={open} /> : <Loading err={liveErr} />)}
                   {tab === "alerts" && <FindingsPanel view="alerts" intro="Critical (P0) and high (P1) findings: serious failures, major quality problems and important Google updates." />}
                   {tab === "updates" && <FindingsPanel view="updates" intro="Everything the CEO found, newest first, with sources and recommendations." />}
                   {tab === "recommendations" && <FindingsPanel view="recommendations" intro="Suggested improvements with evidence, priority, confidence and how to verify them. Accept, defer or reject: the decision is recorded; the change is yours to make." />}

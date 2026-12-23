@@ -6,7 +6,7 @@ export type Finding = {
   difficulty: string; priority: Priority; confidence: number; confidence_note: string;
   basis: "measured" | "official" | "third_party" | "rule" | "ai"; sources: { url: string; title: string; published?: string | null; source?: string }[];
   status: "new" | "reviewed" | "saved" | "dismissed" | "resolved"; decision: "" | "accepted" | "rejected" | "deferred"; decision_note: string;
-  decided_at: string | null; occurrences: number; first_seen: string; last_seen: string; published_at: string | null;
+  decided_at: string | null; occurrences: number; history: { at: string; by: "ceo" | "owner"; event: string; note: string }[]; first_seen: string; last_seen: string; published_at: string | null;
 };
 
 export type Overview = {

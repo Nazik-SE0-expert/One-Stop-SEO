@@ -87,7 +87,11 @@ gives a plain summary of the records.
    `backend\.venv\Scripts\python backend\scripts\ceo_setup_postgres.py`
    This writes `CEO_PLATFORM_READ_URL` and `CEO_DATABASE_URL` to `backend/.env`, then checks that the role cannot write.
    With SQLite, nothing is needed: the CEO uses `backend/ceo_intel.db` and opens the platform file read-only.
-2. Put **your own email** in `backend/.env`: `CEO_ADMIN_EMAILS=you@example.com` (or use an admin account).
+2. Put **your own login email** in `backend/.env`: `CEO_ADMIN_EMAILS=you@example.com` (comma-separate several),
+   or give your user `is_admin`. Restart the backend afterwards; nothing in the code needs changing.
+   - Who can open it: only those accounts. Everyone else gets 403 from every `/api/ceo` endpoint, and the page and
+     sidebar link stay hidden. Logged-out visitors are sent to the login page.
+   - `backend/.env` is local and never committed.
 3. Start the backend as usual. By default the worker runs inside it (`CEO_WORKER_EMBEDDED=true`).
    To run it as its own process instead: `CEO_WORKER_EMBEDDED=false`, then `python -m app.ceo.worker`.
 4. Optional:
@@ -95,6 +99,23 @@ gives a plain summary of the records.
    - `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` turn on Telegram alerts.
    - `SMTP_*` + `CEO_ALERT_EMAIL` turn on email alerts.
    - `CEO_AI_REVIEW=true` adds AI content reviews. These use your AI provider's quota.
+
+### Reliability (local PostgreSQL on Windows)
+
+The local PostgreSQL is a per-user program, not a Windows service. That needs administrator rights, which this PC's
+account does not have. So it stops when Windows restarts. Then:
+- **At sign-in:** `deploy/windows/install-autostart.ps1` (already installed on this PC) adds one file to your Startup
+  folder. It runs `deploy/windows/start-postgres.ps1` at sign-in. Remove it with `install-autostart.ps1 -Remove`.
+- **`start.ps1`:** calls the same script and waits until PostgreSQL accepts connections. After an unclean shutdown,
+  recovery takes up to a minute.
+- **Backend startup:** the backend waits up to `DB_STARTUP_WAIT_SECONDS` (default 90). If the database is still
+  unreachable, it stops with a clear message instead of a traceback.
+- **While running:** if the database goes away, requests get a **503 with a plain message**, and `/api/health`
+  reports `degraded`. The Command Center shows the message with a **Retry** button.
+- **Recovery:** pooled connections are re-checked before use (`pool_pre_ping`), so the app recovers by itself when
+  PostgreSQL is back, without a restart.
+- **CEO jobs during an outage:** they are marked **waiting** and retried every 2 minutes. They never count towards
+  the 6 failures that stop a job. The worker logs one line when the database goes and one when it returns.
 
 ### Docker (24/7)
 
@@ -139,10 +160,20 @@ The CEO database can be rebuilt from scratch: delete it and the jobs start over.
 - Keyword and content checks.
 - Failure classification, module health, audit cross-check, code review.
 - Findings with de-duplication and escalation.
+- **Resolution, checked again each run:**
+  - a recurring keyword or content problem is resolved when the latest 5 runs no longer have it;
+  - a failure kind is resolved after 3 successful runs since its last failure;
+  - a code-review rule is resolved when its pattern is gone;
+  - in every case it reopens if the problem returns.
+- **"Seen N×"** counts new observations, not periodic re-checks.
+- **History:** every finding keeps one, with each CEO event and each owner decision, status change and note,
+  timestamped. The owner's note is never overwritten by the CEO.
 - P0–P3 notifications (in-app, email, Telegram) with grouping and digest modes.
 - Daily / weekly / monthly 13-section reports with Markdown download.
 - Records-only chat.
-- Command Center UI (desktop and mobile).
+- Command Center UI (desktop and mobile). Every panel shows the real error and a Retry button if a request fails.
+- **Database outage handling:** waits at startup, 503 messages, real health check, jobs wait instead of dying, sign-in
+  auto-start of the local PostgreSQL.
 
 **Partial**
 - Content checks are rule-based. The AI review is optional and off by default.
@@ -151,6 +182,10 @@ The CEO database can be rebuilt from scratch: delete it and the jobs start over.
 
 **Pending / not possible for free**
 - Search Engine Land and Search Engine Journal block automated readers (bot check / 403), so they are listed as unavailable.
+- **Free search results** (fallback when no `SERPER_API_KEY`) come from DuckDuckGo's HTML page.
+  - It now shows a bot check to honestly identified readers.
+  - The tool identifies itself honestly and does not get around the check, so these results are unavailable until
+    `SERPER_API_KEY` is set (free: 2,500 searches).
 - No search-volume source is connected (Google Ads Keyword Planner needs an Ads account).
 - Cloud deployment needs your account and approval.
 - Google Search Console / GA4 monitoring of your own sites would need OAuth consent. It is not connected yet.

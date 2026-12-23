@@ -118,14 +118,44 @@ def init_ceo_db() -> None:
 
 
 def _upgrade() -> None:
-    """Widen columns created by the first version (PostgreSQL enforces lengths; SQLite does not). Non-destructive."""
-    if _ceo_sqlite:
-        return
-    from sqlalchemy import text
+    """Bring tables created by earlier versions up to date. Non-destructive: widen columns, add new ones."""
+    from sqlalchemy import inspect, text
+    cols = {c["name"] for c in inspect(ceo_engine).get_columns("ceo_findings")}
     with ceo_engine.begin() as c:
-        c.execute(text("ALTER TABLE ceo_evaluations ALTER COLUMN method TYPE TEXT"))
-        c.execute(text("ALTER TABLE ceo_findings ALTER COLUMN module TYPE VARCHAR(200)"))
-        c.execute(text("ALTER TABLE ceo_reports ALTER COLUMN kind TYPE VARCHAR(20)"))
+        if "history" not in cols:
+            c.execute(text("ALTER TABLE ceo_findings ADD COLUMN history JSON"))
+        if not _ceo_sqlite:  # PostgreSQL enforces lengths; SQLite does not
+            c.execute(text("ALTER TABLE ceo_evaluations ALTER COLUMN method TYPE TEXT"))
+            c.execute(text("ALTER TABLE ceo_findings ALTER COLUMN module TYPE VARCHAR(200)"))
+            c.execute(text("ALTER TABLE ceo_reports ALTER COLUMN kind TYPE VARCHAR(20)"))
+    _move_ceo_notes()
+
+
+def _move_ceo_notes() -> None:
+    """Earlier versions wrote the CEO's 'Resolved ...' / 'Re-opened ...' lines into the owner's note. Move them to
+    the finding's history (with their own timestamps) so the owner's note is the owner's alone. Idempotent."""
+    import re
+    from datetime import datetime, timezone
+    from .models import Finding
+    rx = re.compile(r"^(Resolved|Re-opened) (\d{4}-\d\d-\d\d \d\d:\d\d) UTC: (.*)$")
+    db = CeoSession()
+    try:
+        for f in db.query(Finding).filter(Finding.decision_note.like("%UTC: %")):
+            keep, moved = [], []
+            for line in (f.decision_note or "").split("\n"):
+                m = rx.match(line.strip())
+                if m:
+                    at = datetime.strptime(m.group(2), "%Y-%m-%d %H:%M").replace(tzinfo=timezone.utc)
+                    moved.append({"at": at.isoformat(), "by": "ceo", "event": m.group(1).lower().replace("-", ""),
+                                  "note": m.group(3)})
+                else:
+                    keep.append(line)
+            if moved:
+                f.history = sorted((f.history or []) + moved, key=lambda h: h["at"])
+                f.decision_note = "\n".join(keep).strip()
+        db.commit()
+    finally:
+        db.close()
 
 
 def get_ceo_db():

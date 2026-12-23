@@ -200,12 +200,12 @@ def test_timestamp_finding_resolves_itself_and_reopens_if_it_returns(db, monkeyp
     monkeypatch.setattr(monitor.platform, "runs_since", lambda days: [{**future[0], "created_at": now()}])
     monitor.check_timestamps(db)
     db.refresh(f)
-    assert f.status == "resolved" and "none is dated in the future" in f.decision_note
+    assert f.status == "resolved" and "none is dated in the future" in f.history[-1]["note"] and f.decision_note == ""
     # resolved findings leave the alert list; a recurrence re-opens the same finding
     monkeypatch.setattr(monitor.platform, "runs_since", lambda days: future)
     monitor.check_timestamps(db)
     db.refresh(f)
-    assert f.status == "new" and f.occurrences == 2 and "Re-opened" in f.decision_note
+    assert f.status == "new" and f.occurrences == 2 and [h["event"] for h in f.history] == ["found", "resolved", "reopened"]
 
 
 def test_run_times_follow_corrections_on_the_platform(db, monkeypatch):
@@ -251,3 +251,146 @@ def test_timestamp_fix_only_corrects_exact_shifts():
     assert mod.classify(orig, base + timedelta(hours=8, seconds=1)) == "changed"  # edited since: leave alone
     assert mod.classify(orig, base + timedelta(minutes=39)) == "changed"
     assert mod.classify(None, None) == "null" and mod.classify(orig, None) == "changed"
+
+
+def _kw_eval(db, task_id, at, codes):
+    from app.ceo.models import Evaluation
+    db.add(Evaluation(kind="keyword", task_id=task_id, result_id=task_id, run_at=at, subject="seed",
+                      issues=[{"code": c, "severity": "high", "title": "Keywords about other places are shown",
+                               "detail": "d"} for c in codes]))
+    db.commit()
+
+
+def test_recurring_issue_resolves_after_clean_runs_and_reopens(db):
+    from app.ceo import monitor
+    from app.ceo.findings import find
+    base = now() + timedelta(days=1)  # newer than anything else in the test database
+    for i in range(2):
+        _kw_eval(db, 95000 + i, base + timedelta(minutes=i), ["other_locations"])
+    monitor.aggregate_issues(db)
+    f = find(db, "keyword", "recurring|keyword|other_locations")
+    assert f and f.status == "new"
+    for i in range(monitor.RECENT):  # the module was fixed: the latest runs are clean
+        _kw_eval(db, 95100 + i, base + timedelta(hours=1, minutes=i), [])
+    monitor.aggregate_issues(db)
+    db.refresh(f)
+    assert f.status == "resolved" and "no longer have this problem" in f.history[-1]["note"] and "95104" in f.history[-1]["note"]
+    _kw_eval(db, 95200, base + timedelta(hours=2), ["other_locations"])  # it came back
+    monitor.aggregate_issues(db)
+    db.refresh(f)
+    assert f.status == "new" and f.history[-1]["event"] == "reopened"
+
+
+def test_failure_finding_resolves_after_successful_runs(db, monkeypatch):
+    from app.ceo import monitor
+    from app.ceo.findings import find
+    t0 = now() - timedelta(days=3)
+    failed = [{"id": 96000 + i, "status": "failed", "task_type": "site_audit", "created_at": t0 + timedelta(minutes=i),
+               "error": "OperationalError: (sqlite3.OperationalError) database is locked"} for i in range(2)]
+    monkeypatch.setattr(monitor.platform, "step_errors", lambda ids: {})
+    monkeypatch.setattr(monitor.platform, "runs_since", lambda days: failed)
+    monitor.analyse_failures(db)
+    rows = [f for f in db.query(Finding).filter(Finding.module == "Website audit") if (f.evidence or {}).get("class")]
+    assert rows and all(r.status == "new" for r in rows)
+    ok = [{"id": 96100 + i, "status": "completed", "task_type": "site_audit", "created_at": t0 + timedelta(days=1, minutes=i),
+           "error": ""} for i in range(3)]
+    monkeypatch.setattr(monitor.platform, "runs_since", lambda days: failed + ok)
+    monitor.analyse_failures(db)
+    for r in rows:
+        db.refresh(r)
+        assert r.status == "resolved" and "3 Website audit runs succeeded since the last failure" in r.history[-1]["note"]
+    assert find(db, rows[0].category, f"failures|Website audit|{rows[0].evidence['class']}").id == rows[0].id
+
+
+def test_code_review_finding_has_one_stable_key_and_resolves(db, monkeypatch):
+    from app.ceo.collect import code_review
+    hit = lambda n: {"browser_ua": [{"file": "x.py", "line": i, "text": "User-Agent: Mozilla/5.0"} for i in range(n)]}  # noqa: E731
+    monkeypatch.setattr(code_review, "scan", lambda: hit(1))
+    code_review.collect(db)
+    monkeypatch.setattr(code_review, "scan", lambda: hit(2))  # the count changed: same finding, not a new one
+    code_review.collect(db)
+    rows = db.query(Finding).filter(Finding.title == "A request pretends to be a browser").all()
+    assert len(rows) == 1 and rows[0].occurrences == 2 and rows[0].finding.startswith("2 place(s)")
+    monkeypatch.setattr(code_review, "scan", lambda: {})
+    code_review.collect(db)
+    db.refresh(rows[0])
+    assert rows[0].status == "resolved"
+
+
+def test_unchanged_rechecks_do_not_inflate_occurrences(db):
+    ev = {"runs": [1, 2]}
+    a, _ = record(db, New(key="x-occ", category="product", title="T", finding="f", recommendation="r", priority="P3", evidence=ev))
+    for _ in range(5):
+        record(db, New(key="x-occ", category="product", title="T", finding="f", recommendation="r", priority="P3", evidence=ev))
+    assert a.occurrences == 1
+    record(db, New(key="x-occ", category="product", title="T2", finding="f2", recommendation="r", priority="P3", evidence={"runs": [1, 2, 3]}))
+    db.commit()
+    assert a.occurrences == 2 and a.title == "T2"  # a new observation, with the current numbers
+
+
+def test_free_search_is_honest_and_reports_a_bot_check(monkeypatch):
+    import httpx
+    from app.services import research_sources as rs
+    seen = {}
+
+    def fake_post(url, data=None, headers=None, **kw):
+        seen["ua"] = headers["User-Agent"]
+        return httpx.Response(202, text='<div class="anomaly-modal">bots</div>', request=httpx.Request("POST", url))
+    monkeypatch.setattr(rs.httpx, "post", fake_post)
+    r = rs.real_free_serp("plumber", "united states")
+    assert "Mozilla" not in seen["ua"] and seen["ua"].startswith("OneStopSEO")
+    assert r["status"] == "unavailable" and "SERPER_API_KEY" in r["note"] and r["data"] == {}
+
+
+def test_owner_decisions_are_kept_in_history_and_ceo_notes_never_overwrite_them(client, db, monkeypatch):
+    from app.ceo.findings import resolve_key
+    from .conftest import register
+    row, _ = record(db, New(key="x-hist", category="product", title="History test", finding="f", recommendation="r",
+                            priority="P2", evidence={"a": 1}))
+    db.commit()
+    h = register(client, "ceo-hist@example.com")
+    monkeypatch.setattr(settings, "ceo_admin_emails", "ceo-hist@example.com")
+    for body in ({"decision": "accepted", "decision_note": "doing it next sprint"}, {"decision": ""}, {"decision": "deferred"},
+                 {"status": "saved"}):
+        assert client.patch(f"/api/ceo/findings/{row.id}", json=body, headers=h).status_code == 200
+    db.expire_all()  # the API changed it in another session
+    resolve_key(db, "product", "x-hist", "re-check found it gone.")
+    db.commit()
+    got = client.get(f"/api/ceo/findings/{row.id}", headers=h).json()
+    events = [(e["by"], e["event"]) for e in got["history"]]
+    assert events == [("ceo", "found"), ("owner", "decision"), ("owner", "status"), ("owner", "note"),
+                      ("owner", "decision"), ("owner", "decision"), ("owner", "status"), ("ceo", "resolved")]
+    assert got["history"][2]["note"] == "new -> reviewed (a decision was made)"
+    assert got["history"][4]["note"] == "decision cleared (was accepted)"
+    assert got["decision_note"] == "doing it next sprint" and got["decision"] == "deferred" and got["status"] == "resolved"
+
+
+def test_legacy_ceo_lines_move_from_the_owner_note_to_history(db):
+    from app.ceo.db import _move_ceo_notes
+    row, _ = record(db, New(key="x-legacy", category="product", title="Legacy", finding="f", recommendation="r", priority="P3"))
+    row.decision_note = "my own note\nResolved 2026-12-23 11:54 UTC: the CEO re-checked 285 runs."
+    db.commit()
+    _move_ceo_notes()
+    db.refresh(row)
+    assert row.decision_note == "my own note"
+    assert {"at": "2026-12-23T11:54:00+00:00", "by": "ceo", "event": "resolved",
+            "note": "the CEO re-checked 285 runs."} in row.history
+    _move_ceo_notes()  # idempotent
+    db.refresh(row)
+    assert len([x for x in row.history if x["event"] == "resolved"]) == 1
+
+
+def test_reports_do_not_rank_resolved_findings_as_actions(db):
+    from app.ceo.findings import resolve_key
+    for k, pri in (("rep-open", "P1"), ("rep-fixed", "P0")):
+        record(db, New(key=k, category="product", title=f"Report test {k}", finding="f", recommendation="r", priority=pri))
+    db.commit()
+    resolve_key(db, "product", "rep-fixed", "gone on re-check.")
+    db.commit()
+    r = reports.build(db, "daily")
+    summary = r.sections[0]["text"]
+    actions = [i["title"] for i in r.sections[[s["heading"] for s in r.sections].index("Priority actions")]["items"]]
+    assert "Report test rep-open" in actions and "Report test rep-fixed" not in actions
+    assert "Report test rep-fixed" not in summary.split("Most important:")[-1]
+    assert "findings were resolved" in summary
+    assert "Report test rep-fixed** _(resolved)_" in r.markdown

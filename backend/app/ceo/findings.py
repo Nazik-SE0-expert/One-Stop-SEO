@@ -45,9 +45,28 @@ def resolve(db: Session, category: str, module: str, title_contains: str, note: 
                                         Finding.status.notin_(CLOSED)):
         if title_contains in row.title:
             row.status = "resolved"
-            row.decision_note = (row.decision_note + "\n" if row.decision_note else "") + note
+            log(row, "ceo", "resolved", note)
             out.append(row)
     return out
+
+
+def log(row: Finding, by: str, event: str, note: str = "") -> None:
+    """Append to the finding's history (a new list, so the JSON change is saved)."""
+    row.history = [*(row.history or []), {"at": now().isoformat(), "by": by, "event": event, "note": note[:1000]}]
+
+
+def find(db: Session, category: str, key: str) -> Finding | None:
+    return db.query(Finding).filter(Finding.fingerprint == fingerprint(f"{category}|{key}")).first()
+
+
+def resolve_key(db: Session, category: str, key: str, note: str) -> bool:
+    """Mark the open finding with this key resolved (the CEO re-checked: the problem is gone). CEO records only."""
+    row = find(db, category, key)
+    if not row or row.status in CLOSED:
+        return False
+    row.status = "resolved"
+    log(row, "ceo", "resolved", note)
+    return True
 
 
 def fingerprint(key: str) -> str:
@@ -62,14 +81,20 @@ def record(db: Session, f: New) -> tuple[Finding, bool]:
     fp = fingerprint(f"{f.category}|{f.key}")
     row = db.query(Finding).filter(Finding.fingerprint == fp).first()
     if row:
-        row.occurrences += 1
-        row.last_seen = now()
+        # "seen N times" counts new observations: new evidence, an event without evidence, or a problem that came
+        # back - not every periodic re-check of the same unchanged state
+        reopened = row.status == "resolved"
+        if reopened or not f.evidence or f.evidence != row.evidence:
+            row.occurrences += 1
+        row.last_seen = now()  # last confirmed
         row.evidence = f.evidence or row.evidence  # latest evidence
-        if row.status == "resolved":  # it came back
+        row.title, row.finding = f.title[:300], f.finding  # current numbers, not the ones from the first sighting
+        row.problem = f.problem or row.problem
+        if reopened:  # it came back
             row.status, row.notified = "new", {}
-            row.decision_note = (row.decision_note + "\n" if row.decision_note else "") + \
-                f"Re-opened {now():%Y-%m-%d %H:%M} UTC: the problem was seen again."
+            log(row, "ceo", "reopened", "The problem was seen again.")
         if PRIORITY_RANK[f.priority] < PRIORITY_RANK[row.priority] and row.status != "dismissed":
+            log(row, "ceo", "escalated", f"Priority {row.priority} -> {f.priority}: it got worse.")
             row.priority = f.priority  # it got worse: escalate (and allow one more alert)
             row.notified = {}
         return row, False
@@ -78,6 +103,7 @@ def record(db: Session, f: New) -> tuple[Finding, bool]:
                   guidance=f.guidance, expected_benefit=f.expected_benefit, verification=f.verification,
                   difficulty=f.difficulty, priority=f.priority, confidence=max(0, min(100, int(f.confidence))),
                   confidence_note=f.confidence_note, basis=f.basis, sources=f.sources, published_at=f.published_at)
+    log(row, "ceo", "found", f"Priority {f.priority}, basis {f.basis}.")
     db.add(row)
     db.flush()
     return row, True
@@ -91,7 +117,7 @@ def as_dict(r: Finding) -> dict:
         "difficulty": r.difficulty, "priority": r.priority, "confidence": r.confidence,
         "confidence_note": r.confidence_note, "basis": r.basis, "sources": r.sources, "status": r.status,
         "decision": r.decision, "decision_note": r.decision_note,
-        "decided_at": r.decided_at.isoformat() if r.decided_at else None, "occurrences": r.occurrences,
+        "decided_at": r.decided_at.isoformat() if r.decided_at else None, "occurrences": r.occurrences, "history": r.history or [],
         "first_seen": r.first_seen.isoformat() if r.first_seen else None,
         "last_seen": r.last_seen.isoformat() if r.last_seen else None,
         "published_at": r.published_at.isoformat() if r.published_at else None,

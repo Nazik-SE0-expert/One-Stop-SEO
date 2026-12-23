@@ -254,12 +254,29 @@ def record_report(plan: list[dict], sqlite_path: str, pg_url: str, backup: str, 
         db.close()
 
 
+def check_backup(path: str) -> str:
+    """'' if `path` is a readable pg_dump custom-format archive, else the reason it is not."""
+    import shutil
+    import subprocess
+    p = Path(path) if path else None
+    if not p or not p.is_file() or p.stat().st_size == 0:
+        return "a backup file is required (--backup FILE from pg_dump -Fc), and it must exist and not be empty."
+    exe = shutil.which("pg_restore") or str(Path.home() / "pgsql" / "bin" / "pg_restore.exe")
+    if not Path(exe).exists():
+        return "pg_restore was not found, so the backup cannot be checked; add PostgreSQL's bin folder to PATH."
+    r = subprocess.run([exe, "--list", str(p)], capture_output=True, text=True)
+    if r.returncode != 0 or "TABLE DATA" not in r.stdout:
+        return f"the backup could not be read by pg_restore: {(r.stderr or r.stdout)[:300]}"
+    return ""
+
+
 def main(argv=None) -> int:
     from app.config import settings
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p1 = sub.add_parser("plan"); p1.add_argument("--sqlite", required=True); p1.add_argument("--out", default="ts_plan.json")
     p2 = sub.add_parser("apply"); p2.add_argument("--plan", required=True); p2.add_argument("--apply", action="store_true")
+    p2.add_argument("--backup", default="", help="pg_dump -Fc file of this database, taken just before (required with --apply)")
     p3 = sub.add_parser("verify"); p3.add_argument("--plan", required=True); p3.add_argument("--backup-url", required=True)
     p4 = sub.add_parser("record"); p4.add_argument("--plan", required=True); p4.add_argument("--sqlite", required=True)
     p4.add_argument("--backup", required=True); p4.add_argument("--note", default="")
@@ -277,6 +294,14 @@ def main(argv=None) -> int:
         return 0
     plan = json.loads(Path(a.plan).read_text(encoding="utf-8"))
     if a.cmd == "apply":
+        if not plan:
+            print("Nothing to correct: the plan is empty (no shifted values). The database was not touched.")
+            return 0
+        if a.apply:
+            problem = check_backup(a.backup)
+            if problem:
+                print("Refusing to change the database:", problem)
+                return 1
         res = apply(plan, url, a.apply)
         print(json.dumps(res, indent=1))
         print("COMMITTED" if res["committed"] else "ROLLED BACK" + ("" if res["problems"] else " (dry run)"))

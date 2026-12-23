@@ -108,6 +108,7 @@ def _no_live_autocomplete(monkeypatch):
 def _no_live_free_serp(monkeypatch):
     """Tests never call DuckDuckGo."""
     from app.services import research_sources as rs
+    monkeypatch.setattr(rs, "real_free_serp", rs.free_serp, raising=False)  # for tests that fake the HTTP reply
     monkeypatch.setattr(rs, "free_serp", lambda q, country, exclude_domain="", limit=10: rs.record(
         "free_serp", "DuckDuckGo", status="no_data", data={"organic": []}))
 
