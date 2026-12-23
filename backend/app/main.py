@@ -16,7 +16,7 @@ from .config import settings
 from .db import Base, describe_database, engine, is_connection_error, wait_for_database
 from .migrations import run_migrations
 from .security import request_method
-from .routers import (audit_extra, auth, connections, content_editor, extras, hunter, keyword_lists, leads, library, local_audits, orgs,
+from .routers import (audit_extra, auth, connections, content_editor, extras, hunter, keyword_lists, leads, library, local_audits, orgs, page_optimizer,
                       keyword_studio, projects, ceo)
 
 logging.basicConfig(level=logging.INFO)
@@ -64,6 +64,7 @@ app.include_router(leads.router)
 app.include_router(extras.router)
 app.include_router(library.router)
 app.include_router(content_editor.router)
+app.include_router(page_optimizer.router)
 app.include_router(keyword_lists.router)
 app.include_router(audit_extra.router)
 app.include_router(local_audits.router)

@@ -1000,13 +1000,14 @@ def sectionwise_draft(research: dict, analysis: dict, i: dict, facts: dict, raw_
                               + f", target {target} words)"}
 
 
-PRICE_RE = re.compile(r"(?:(?:AED|USD|PKR|GBP|EUR|Rs\.?|Dhs?)\s?|[$£€])\d[\d,.]*(?:\s?(?:-|to)\s?(?:(?:AED|USD|PKR|GBP|EUR|Rs\.?|Dhs?)\s?|[$£€])?\d[\d,.]*)?"
+PRICE_RE = re.compile(r"(?:\b(?:AED|USD|PKR|GBP|EUR|Rs\.?|Dhs?)\s?|[$£€])\d[\d,.]*(?:\s?(?:-|to)\s?(?:(?:AED|USD|PKR|GBP|EUR|Rs\.?|Dhs?)\s?|[$£€])?\d[\d,.]*)?"
                       r"|\d[\d,.]*\s?(?:AED|USD|PKR|dirhams?|dollars?|rupees?)\b", re.I)
 
 
 def unapproved_prices(text: str, facts_text: str) -> str:
     """Prices may only come from the business: any amount not in the approved facts becomes [FACT NEEDED]."""
-    facts_digits = re.sub(r"[^\d]", " ", facts_text or "")
+    # "1,149" and "1149" are the same amount: drop thousand separators before comparing digits.
+    facts_digits = re.sub(r"[^\d]", " ", re.sub(r"(?<=\d)[,\u202f\u00a0'](?=\d{3}\b)", "", facts_text or ""))
 
     def fix(m: re.Match) -> str:
         nums = re.findall(r"\d[\d,.]*", m.group(0))
@@ -1089,14 +1090,23 @@ class ContentWriterAgent(Agent):
         raw = _latest(ctx, "content_research_raw")
         raw_text = raw.output.get("top_pages_text") if raw else {}
         research, analysis = res.output, ana.output["analysis"]
-        i = ctx.inputs or {}
+        i = dict(ctx.inputs or {})
         analysis = apply_outline(analysis, i.get("outline"))
         if i.get("brief_only"):
             raise AgentSkipped("Brief only: the outline, content gaps, entities and questions are in the analysis. "
                                "Run again without 'brief only' to write the draft.")
         intent = analysis.get("search_intent")
         intent_s = intent.get("primary") if isinstance(intent, dict) else str(intent or "")
-        approved = {**ctx.project_facts(), "additional_approved_facts": i.get("business_facts", "")}
+        facts = ctx.project_facts()
+        if ctx.workflow_task.task_type == "page_optimization":
+            from .page_optimizer import page_facts, rewrite_length
+            found = page_facts(ctx.db, ctx.workflow_task.id)
+            original_words = found.pop("original_words", 0)
+            if found:  # read from the page itself, so a call to action can use the real phone or WhatsApp link
+                facts = {**facts, "shown_on_the_current_page": found}
+            if not i.get("min_words"):  # length from the page and the pages that rank, not an arbitrary target
+                i["min_words"], i["max_words"] = rewrite_length(original_words, research)
+        approved = {**facts, "additional_approved_facts": i.get("business_facts", "")}
         ctype = CONTENT_TYPES.get(i.get("content_type") or "", CONTENT_TYPES["blog_post"])
         system = WRITER_SYSTEM.format(
             keyword=research["keyword"], intent=intent_s or "not available",
@@ -1112,13 +1122,13 @@ class ContentWriterAgent(Agent):
             extra += "\n\n<brand_voice>\n" + llm.wrap_untrusted(i["brand_voice"]) + "\n</brand_voice>"
         existing = self._existing_content(i)
         if not llm.enabled():
-            return self._save(ctx, res, ana, raw_text, structured_draft(research, analysis, i, ctx.project_facts()),
-                              existing, ai=False)
+            return self._save(ctx, res, ana, raw_text, structured_draft(research, analysis, i, facts),
+                              existing, ai=False, i=i, facts=facts)
         long_form = (int(i.get("min_words") or ctype["min_words"]) + int(i.get("max_words") or ctype["max_words"])) // 2 >= 2200
         if llm.provider() == "ollama" or llm.provider() in llm.FREE_CLOUD or long_form:  # section by section
-            draft = sectionwise_draft(research, analysis, i, ctx.project_facts(), raw_text, existing or "",
+            draft = sectionwise_draft(research, analysis, i, facts, raw_text, existing or "",
                                       progress=lambda d, t, msg: set_progress(ctx, msg, d, t))
-            return self._save(ctx, res, ana, raw_text, draft, existing, ai=True)
+            return self._save(ctx, res, ana, raw_text, draft, existing, ai=True, i=i, facts=facts)
         if i.get("author") or i.get("experience_notes"):
             extra += "\n\n<author>\n" + llm.wrap_untrusted({"name": i.get("author", ""), "credentials":
                                                                i.get("author_credentials", ""),
@@ -1142,10 +1152,12 @@ class ContentWriterAgent(Agent):
         draft = llm.complete_json_system(system, prompt, required={
             "title_tag": str, "meta_description": str, "h1": str, "direct_answer": str, "body_markdown": str,
             "faq": list}, max_tokens=16000)
-        return self._save(ctx, res, ana, raw_text, draft, existing, ai=True)
+        return self._save(ctx, res, ana, raw_text, draft, existing, ai=True, i=i, facts=facts)
 
-    def _save(self, ctx: AgentContext, res, ana, raw_text: dict, draft: dict, existing: str, ai: bool) -> dict:
-        research, analysis, i = res.output, ana.output["analysis"], ctx.inputs or {}
+    def _save(self, ctx: AgentContext, res, ana, raw_text: dict, draft: dict, existing: str, ai: bool,
+              i: dict | None = None, facts: dict | None = None) -> dict:
+        research, analysis, i = res.output, ana.output["analysis"], i if i is not None else (ctx.inputs or {})
+        facts = facts if facts is not None else ctx.project_facts()
         for k, default in (("internal_link_suggestions", []), ("schema_suggestion", ""), ("entities_used", []),
                            ("terms_used", []), ("facts_needed", []), ("claims_to_verify", [])):
             draft.setdefault(k, default)
@@ -1164,7 +1176,7 @@ class ContentWriterAgent(Agent):
         opts = check_opts(ctx, i, research)
 
         check_ctx = {"keyword": research["keyword"], "content_gaps": analysis.get("content_gaps") or [],
-                     "facts_text": facts_text_for(ctx.project_facts(), i.get("business_facts", "") + " " + (existing or "")),
+                     "facts_text": facts_text_for(facts, i.get("business_facts", "") + " " + (existing or "")),
                      "opts": {k: v for k, v in opts.items() if k != "other_drafts"}}
         checks = content_checks.check_draft(draft, research_text=research_text_for(research, raw_text),
                                             research=research, keyword=check_ctx["keyword"],

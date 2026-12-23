@@ -23,6 +23,7 @@ from ..services import llm
 from .backlinks import BacklinkResearchAgent
 from .base import LIVE_PROGRESS, RUN_OVERRIDES, AgentContext, AgentSkipped, ProjectView
 from .content_pipeline import ContentAnalystAgent, ContentResearchAgent, ContentWriterAgent
+from . import page_optimizer
 from .geo import GEOAgent
 from .wordpress_fix import WordPressFixAgent
 from .design_suggest import DesignSuggesterAgent
@@ -54,6 +55,8 @@ WORKFLOWS = {
     "content_research_write": {"label": "Research, analyse and write an article (multi-source)",
                                "steps": lambda i: [ContentResearchAgent(), ContentAnalystAgent(), ContentWriterAgent(),
                                                    ValidationAgent()]},
+    "page_optimization": {"label": "Page Optimizer: research, rewrite and independently validate one existing page",
+                          "steps": lambda i: page_optimizer.steps(i), "inputs": {"content_type": "rewrite"}},
     "onpage_optimization": {"label": "On-page optimisation proposals",
                             "steps": lambda i: [OnPageSEOAgent(), ValidationAgent()]},
     "backlink_research": {"label": "Backlink check and suggestions", "steps": lambda i: [BacklinkResearchAgent()]},
@@ -92,6 +95,10 @@ WORKFLOW_INPUTS = {
                                "address": str, "phone": str, "intent": str, "website": str, "writer": str,
                                "use_surfer": bool, "reuse_research_from": int, "outline": "outline"},
     "onpage_optimization": {"target": str},
+    "page_optimization": {"rewrite_url": str, "keyword": str, "secondary_keywords": list, "country": str,
+                          "language": str, "audience": str, "business_facts": str, "urls": list, "intent": str,
+                          "website": str, "writer": str, "tone": str, "pagespeed": bool, "min_words": int,
+                          "max_words": int, "experience_notes": str, "city": str},
     "backlink_research": {"prospects": list, "backlink_urls": list, "task": str},
     "local_seo": {"location": str, "category": str, "areas": list, "radius_km": float, "lat": float, "lng": float,
                   "gbp": dict, "find_competitors": bool},
@@ -115,7 +122,7 @@ WORKFLOW_INPUTS = {
 def agent_catalog() -> list[dict]:
     """The Main Orchestrator and every specialist agent, for the UI and the report."""
     agents = [WebsiteDesignAgent(), KeywordResearchAgent(), CompetitorAnalysisAgent(), WebsiteAuditAgent(),
-              ContentGenerationAgent(), ContentResearchAgent(), ContentAnalystAgent(), OnPageSEOAgent(), BacklinkResearchAgent(), LocalSEOAgent(), GEOAgent(), WordPressFixAgent(), DesignSuggesterAgent(), LeadDiscoveryAgent(),
+              ContentGenerationAgent(), ContentResearchAgent(), ContentAnalystAgent(), page_optimizer.PageContextAgent(), page_optimizer.PageValidatorAgent(), OnPageSEOAgent(), BacklinkResearchAgent(), LocalSEOAgent(), GEOAgent(), WordPressFixAgent(), DesignSuggesterAgent(), LeadDiscoveryAgent(),
               LocalKeywordAgent(), SEOStrategyAgent(), MonitoringAgent(), ValidationAgent(), MarketingAgent("whatsapp"),
               MarketingAgent("email")]
     used_in = {}
@@ -300,6 +307,12 @@ def create_workflow(db, project: Project, workflow: str, inputs: dict) -> Task:
     if workflow not in WORKFLOWS:
         raise ValueError(f"Unknown workflow '{workflow}'")
     merged = {**WORKFLOWS[workflow].get("inputs", {}), **inputs}
+    if workflow == "page_optimization":
+        merged["content_type"] = "rewrite"  # the workflow always improves the existing page
+        if not str(merged.get("rewrite_url") or "").strip().startswith(("http://", "https://")):
+            raise ValueError("Enter the full address of the page to optimise (starting with http:// or https://).")
+        if not str(merged.get("keyword") or "").strip():
+            raise ValueError("Enter the primary keyword the page should target.")
     task = Task(project_id=project.id, task_type=workflow, agent_name="Main Orchestrator", status="queued",
                 input=merged)
     db.add(task)

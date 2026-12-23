@@ -108,6 +108,7 @@ cd backend
 - [Free services](docs/FREE_SERVICES.md)
 - [AI SEO CEO (read-only research and monitoring agent)](docs/AI_CEO.md)
 - [Database maintenance log](docs/DATABASE_MAINTENANCE.md)
+- [Page Optimizer (research, rewrite and validate one existing page)](docs/PAGE_OPTIMIZER.md)
 
 ### Run the tests
 
@@ -178,7 +179,7 @@ Overviews, ChatGPT search or Perplexity, and it is labelled that way in the UI a
 A fixed left sidebar (a drawer on phones; there is no top header) with: Dashboard, Login, Keyword Research
 (`/keywords`), Local Keyword Research (`/local-keywords`), Competitors Analysis (`/competitor-analysis`, free page
 crawl), Competitors Gap Checker (`/competitors`, keyword gaps via DataForSEO), GEO / AI Research (`/geo`), Website
-Audit (`/audit`), On-page SEO (`/on-page`), Content Writing (`/content`), Backlinks Suggestion (`/backlinks`) and
+Audit (`/audit`), On-page SEO (`/on-page`), Page Optimizer (`/page-optimizer`), Content Writing (`/content`), Backlinks Suggestion (`/backlinks`) and
 Backlink Checker (`/backlink-checker`). Every tool page has a project picker (`?project=`). The Local Rank Grid,
 Reports and the project workspace are linked from the dashboard.
 
@@ -236,7 +237,7 @@ The opportunity score, clusters, topical map, gap classes and recommendations ar
 `site_audit`, `keyword_research`, `competitor_analysis`, `roadmap`, `existing_site_seo` (Section 4.5.2: audit,
 keywords, competitors, local, GEO, backlinks, strategy), `new_website` (Section 4.5.1: keywords, design,
 content, validation), `content_brief`, `onpage_optimization`, `backlink_research`, `local_seo`, `geo_analysis`,
-`monitoring`, `email_campaign`, `whatsapp_campaign`, `content_research_write`, `keyword_explorer`, `local_keyword_research`, `competitor_gap`, `rank_grid`. Content, on-page and campaign workflows end with the
+`monitoring`, `email_campaign`, `whatsapp_campaign`, `content_research_write`, `keyword_explorer`, `local_keyword_research`, `competitor_gap`, `rank_grid`, `page_optimization` (one existing page: context, research, rewrite, independent validation; see docs/PAGE_OPTIMIZER.md). Content, on-page and campaign workflows end with the
 Validation Agent, whose findings appear on each approval card.
 
 ### Content research and writing pipeline (`content_research_write`)

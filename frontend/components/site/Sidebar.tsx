@@ -28,6 +28,7 @@ export const MORE_ITEMS: NavItem[] = [
   { href: "/competitor-analysis", label: "Competitors Analysis", icon: "M9 8a3.5 3.5 0 1 0 0-.01M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M21.5 20a6.5 6.5 0 0 0-4-6" },
   { href: "/competitors", label: "Competitors Gap Checker", icon: "M4 19V9M10 19V5M16 19v-7M22 19H2" },
   { href: "/on-page", label: "On-page SEO", icon: "M4 5h16M4 10h10M4 15h16M4 20h7" },
+  { href: "/page-optimizer", label: "Page Optimizer", icon: "M4 5h16M4 10h10M4 15h9M16 17l2 2 4-4" },
   { href: "/wordpress", label: "WordPress Auto-fix", icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM4.5 9.5l4.5 11M9 6.5h7M10.5 6.5l4 11 3-8.5M7 6.5l4.5 12" },
   { href: "/leads", label: "Leads & CRM", icon: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6" },
   { href: "/backlinks", label: "Backlinks Suggestion", icon: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1M19 19v-4M17 17h4" },

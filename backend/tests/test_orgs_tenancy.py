@@ -48,10 +48,15 @@ def test_every_project_route_hides_foreign_data(client):
         db.add_all([camp, msg])
         db.commit()
         camp_id, msg_id = camp.id, msg.id
+        po = Task(project_id=pid, task_type="page_optimization", agent_name="Main Orchestrator", status="completed",
+                  input={"rewrite_url": "https://p.com/private", "keyword": "secret"})
+        db.add(po)
+        db.commit()
+        po_id = po.id
     ids = {"project_id": pid, "contact_id": cid, "approval_id": 1, "page_id": 1, "task_id": 1, "slug": "home",
            "lead_id": lead, "n": 0, "item_id": 1, "result_id": result_id,
            "audit_id": audit_id, "section": "pagespeed", "cid": camp_id, "mid": msg_id, "action": "approve",
-           "list_id": 1}
+           "list_id": 1, "workflow_id": po_id}
     checked = 0
     for path, ops in app.openapi()["paths"].items():
         params = ID_PARAM.findall(path)
