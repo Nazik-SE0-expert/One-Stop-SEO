@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 690 300" role="img" aria-label="One-Stop SEO: Research, Optimise, Rank">
+  <defs>
+    <linearGradient id="d-lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <linearGradient id="d-arrow" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+    <linearGradient id="d-seo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/><stop offset="1" stop-color="#3b82f6"/>
+    </linearGradient>
+  </defs>
+  <!-- icon -->
+  <g transform="translate(-30 4) scale(4.85)">
+    <path d="M20.5 39.5 L11 50" stroke="#3b82f6" stroke-width="7.5" stroke-linecap="round"/>
+    <circle cx="31" cy="28" r="14.5" fill="#eff6ff" stroke="url(#d-lens)" stroke-width="5"/>
+    <rect x="22.6" y="28" width="4.4" height="9.5" rx="1.2" fill="#2563eb"/>
+    <rect x="28.8" y="23" width="4.4" height="14.5" rx="1.2" fill="#0ea5e9"/>
+    <rect x="35" y="17.5" width="4.4" height="20" rx="1.2" fill="#22c55e"/>
+    <path d="M8 38 Q30 33 48.5 14.5" fill="none" stroke="url(#d-arrow)" stroke-width="4.2" stroke-linecap="round"/>
+    <path d="M56 7 L44.2 11.4 L51.8 19 Z" fill="#f97316" stroke="#f97316" stroke-width="1.5" stroke-linejoin="round"/>
+  </g>
+  <!-- wordmark -->
+  <g font-family="'Arial Black','Segoe UI Black','Helvetica Neue',Arial,sans-serif" font-weight="900">
+    <text x="252" y="98" font-size="78" textLength="420" lengthAdjust="spacingAndGlyphs" fill="#ffffff" class="ink">One-Stop</text>
+    <text x="250" y="212" font-size="126" textLength="218" lengthAdjust="spacingAndGlyphs" fill="url(#d-seo)">SE</text>
+  </g>
+  <!-- the O: a target with a cursor clicking it -->
+  <circle cx="522" cy="167" r="40" fill="none" stroke="url(#d-seo)" stroke-width="21"/>
+  <circle cx="522" cy="167" r="13" fill="none" stroke="url(#d-seo)" stroke-width="8"/>
+  <path d="M526 170 L526 222 L539 210 L550 233 L561 228 L550 205 L568 205 Z" fill="#0f2a6b" stroke="#ffffff" stroke-width="4" stroke-linejoin="round"/>
+  <g stroke="#f97316" stroke-width="5" stroke-linecap="round">
+    <path d="M578 140 L588 128"/><path d="M584 160 L598 157"/><path d="M567 129 L569 115"/>
+  </g>
+  <!-- tagline pill -->
+  <rect x="252" y="246" width="420" height="46" rx="23" fill="#0f2a6b" stroke="#f97316" stroke-width="3"/>
+  <text x="462" y="278" text-anchor="middle" font-family="'Segoe UI','Helvetica Neue',Arial,sans-serif" font-weight="800" font-size="23" letter-spacing="1.5" fill="#ffffff">RESEARCH <tspan fill="#f97316">•</tspan> OPTIMISE <tspan fill="#f97316">•</tspan> RANK</text>
+</svg>

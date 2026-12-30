@@ -1,5 +1,10 @@
 # One-Stop SEO
 
+<p align="center"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="frontend/public/brand/logo-full-dark.svg">
+  <img src="frontend/public/brand/logo-full.svg" alt="One-Stop SEO: Research, Optimise, Rank" width="460">
+</picture></p>
+
 Integrated website creation and SEO optimisation using human-supervised multi-agent AI.
 Final Year Project, BS-IT.
 

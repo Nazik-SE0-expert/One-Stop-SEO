@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="One-Stop SEO">
+  <defs>
+    <linearGradient id="m-lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2563eb"/>
+      <stop offset="1" stop-color="#1e3a8a"/>
+    </linearGradient>
+    <linearGradient id="m-arrow" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f97316"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#ffffff"/>
+  <rect x=".75" y=".75" width="62.5" height="62.5" rx="13.25" fill="none" stroke="#1e3a8a" stroke-opacity=".15" stroke-width="1.5"/>
+  <path d="M20.5 39.5 L11 50" stroke="#1e3a8a" stroke-width="7.5" stroke-linecap="round"/>
+  <circle cx="31" cy="28" r="14.5" fill="#eff6ff" stroke="url(#m-lens)" stroke-width="5"/>
+  <rect x="22.6" y="28" width="4.4" height="9.5" rx="1.2" fill="#2563eb"/>
+  <rect x="28.8" y="23" width="4.4" height="14.5" rx="1.2" fill="#0ea5e9"/>
+  <rect x="35" y="17.5" width="4.4" height="20" rx="1.2" fill="#22c55e"/>
+  <path d="M8 38 Q30 33 48.5 14.5" fill="none" stroke="url(#m-arrow)" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M56 7 L44.2 11.4 L51.8 19 Z" fill="#f97316" stroke="#f97316" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>

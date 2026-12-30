@@ -94,7 +94,7 @@ export default function Sidebar() {
     <nav aria-label="Main" className="flex h-full flex-col bg-slate-950 text-slate-200">
       <Link href="/" onClick={() => setOpen(false)} className="flex items-center gap-2.5 border-b border-white/10 px-5 py-4">
         <Logo />
-        <span className="text-base font-extrabold tracking-wide text-white">ONE-STOP <span className="bg-gradient-to-r from-violet-300 to-sky-300 bg-clip-text text-transparent">SEO</span></span>
+        <span className="text-base font-extrabold tracking-wide text-white">ONE-STOP <span className="bg-gradient-to-r from-sky-300 to-blue-500 bg-clip-text text-transparent">SEO</span></span>
       </Link>
       <div className="flex-1 space-y-0.5 overflow-y-auto px-3 py-3">
         {account}

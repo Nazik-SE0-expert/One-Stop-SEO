@@ -22,18 +22,28 @@ export function useSession() {
 }
 
 export function Logo({ className = "h-8 w-8" }: { className?: string }) {
+  // the brand mark (public/brand/logo-mark.svg): magnifier + rising bars + growth arrow on a white tile
   const id = `logo-g-${useId().replace(/:/g, "")}`;  // unique per copy: a hidden copy must not own the gradient
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden>
+    <svg viewBox="0 0 64 64" className={className} aria-hidden>
       <defs>
-        <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#a78bfa" />
-          <stop offset="1" stopColor="#38bdf8" />
+        <linearGradient id={`${id}-lens`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#2563eb" />
+          <stop offset="1" stopColor="#1e3a8a" />
+        </linearGradient>
+        <linearGradient id={`${id}-arrow`} x1="0" y1="1" x2="1" y2="0">
+          <stop offset="0" stopColor="#fbbf24" />
+          <stop offset="1" stopColor="#f97316" />
         </linearGradient>
       </defs>
-      <circle cx="16" cy="16" r="13" fill="none" stroke={`url(#${id})`} strokeWidth="2.5" />
-      <circle cx="16" cy="16" r="7.5" fill="none" stroke={`url(#${id})`} strokeWidth="2.5" strokeDasharray="30 18" />
-      <circle cx="16" cy="16" r="2.5" fill="#c4b5fd" />
+      <rect width="64" height="64" rx="14" fill="#ffffff" />
+      <path d="M20.5 39.5 L11 50" stroke="#1e3a8a" strokeWidth="7.5" strokeLinecap="round" />
+      <circle cx="31" cy="28" r="14.5" fill="#eff6ff" stroke={`url(#${id}-lens)`} strokeWidth="5" />
+      <rect x="22.6" y="28" width="4.4" height="9.5" rx="1.2" fill="#2563eb" />
+      <rect x="28.8" y="23" width="4.4" height="14.5" rx="1.2" fill="#0ea5e9" />
+      <rect x="35" y="17.5" width="4.4" height="20" rx="1.2" fill="#22c55e" />
+      <path d="M8 38 Q30 33 48.5 14.5" fill="none" stroke={`url(#${id}-arrow)`} strokeWidth="4.2" strokeLinecap="round" />
+      <path d="M56 7 L44.2 11.4 L51.8 19 Z" fill="#f97316" stroke="#f97316" strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -113,7 +123,7 @@ export default function SiteHeader() {
       <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
         <Link href="/" className="flex shrink-0 items-center gap-2.5" onClick={close} aria-label="One-Stop SEO home">
           <Logo />
-          <span className="text-base font-extrabold tracking-wide text-white sm:text-lg">ONE-STOP <span className="bg-gradient-to-r from-violet-300 to-sky-300 bg-clip-text text-transparent">SEO</span></span>
+          <span className="text-base font-extrabold tracking-wide text-white sm:text-lg">ONE-STOP <span className="bg-gradient-to-r from-sky-300 to-blue-500 bg-clip-text text-transparent">SEO</span></span>
         </Link>
 
         {/* desktop navigation (lg+) */}
